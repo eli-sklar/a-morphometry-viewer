@@ -1071,134 +1071,6 @@ function amCropLift(){
   if(!amCropDrag) return false;
   if(amCropDrag.ring&&amCropDrag.ring.parent) amCropDrag.ring.parent.remove(amCropDrag.ring);
   amCropDrag=null; amCropFrameShow(); amCropChanged(); return true; }
-var amWins=[], amWinRev=0, amDrawing=null, amWinSeq=0, amWinNewer=0;
-const AM_WIN_HEB='אבגדהוזחטיכלמנסעפצקרשת';
-// the screen's own origin, as for the display crops (amCropOrg): the editor draws the model centred
-function amWinOrg(){ return (typeof amCropOrg!=='undefined'&&amCropOrg)?amCropOrg:[0,0,0]; }
-const amV={ sub:(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]], add:(a,b)=>[a[0]+b[0],a[1]+b[1],a[2]+b[2]], mul:(a,s)=>[a[0]*s,a[1]*s,a[2]*s],
-  dot:(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2], cross:(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],
-  len:a=>Math.hypot(a[0],a[1],a[2]), unit:a=>{ const L=Math.hypot(a[0],a[1],a[2]); return L>0?[a[0]/L,a[1]/L,a[2]/L]:[0,0,0]; } };
-// the rotation turning X, Y, Z onto u, v, n — as a quaternion [x,y,z,w]
-function amWinQOf(u,v,n){ const m00=u[0],m01=v[0],m02=n[0],m10=u[1],m11=v[1],m12=n[1],m20=u[2],m21=v[2],m22=n[2], t=m00+m11+m22;
-  let q;
-  if(t>0){ const s=0.5/Math.sqrt(t+1); q=[(m21-m12)*s,(m02-m20)*s,(m10-m01)*s,0.25/s]; }
-  else if(m00>m11&&m00>m22){ const s=2*Math.sqrt(1+m00-m11-m22); q=[0.25*s,(m01+m10)/s,(m02+m20)/s,(m21-m12)/s]; }
-  else if(m11>m22){ const s=2*Math.sqrt(1+m11-m00-m22); q=[(m01+m10)/s,0.25*s,(m12+m21)/s,(m02-m20)/s]; }
-  else { const s=2*Math.sqrt(1+m22-m00-m11); q=[(m02+m20)/s,(m12+m21)/s,0.25*s,(m10-m01)/s]; }
-  const L=Math.hypot(q[0],q[1],q[2],q[3]); return q.map(x=>x/L); }
-// the window's own axes u, v, n (unit), from q — the columns of its rotation, as the crops read theirs
-function amWinAxes(q){ const A=amCropAxes(q); return {u:A[0], v:A[1], n:A[2]}; }
-// a vector turned by `a` radians about the unit axis k (Rodrigues)
-function amWinTurn(x,k,a){ const c=Math.cos(a), s=Math.sin(a), d=amV.dot(k,x), kx=amV.cross(k,x);
-  return [x[0]*c+kx[0]*s+k[0]*d*(1-c), x[1]*c+kx[1]*s+k[1]*d*(1-c), x[2]*c+kx[2]*s+k[2]*d*(1-c)]; }
-const AM_WIN_LEVEL=1-1e-12;   // |n·Y| beyond this: the plane is level — numerical, not a policy
-// ψ's reference on the plane of n: u0 = Y×n (|φ| ≤ 45°), else X laid on the plane
-function amWinRef(n){ const ny=n[1];
-  if(Math.abs(ny)<=Math.SQRT1_2) return amV.unit([n[2],0,-n[0]]);           // Y×n
-  return amV.unit(amV.sub([1,0,0],amV.mul(n,n[0]))); }                          // X − (X·n)n
-// φ, θ, ψ (degrees) of a window's q; theta null on a level plane; psiShown — the field is shown
-function amWinAngles(q){ const A=amWinAxes(q), n=A.n, u=A.u, D=180/Math.PI;
-  const phi=Math.asin(Math.max(-1,Math.min(1,n[1])))*D;
-  let theta=null; if(Math.abs(n[1])<AM_WIN_LEVEL){ const u0=amV.unit([n[2],0,-n[0]]); theta=Math.atan2(-u0[2],u0[0])*D; }
-  const r=amWinRef(n), psi=Math.atan2(amV.dot(amV.cross(r,u),n),amV.dot(r,u))*D;
-  const tidy=x=>(Math.abs(x)<1e-9?0:x);
-  return {phi:tidy(phi), theta:theta===null?null:tidy(theta), psi:tidy(psi), psiShown:Math.abs(phi)>45||Math.abs(psi)>1e-6}; }
-// the q of φ, θ, ψ (degrees): n = (sinθ cosφ, sinφ, cosθ cosφ); u = the reference of n turned by ψ about n
-function amWinQAng(phi,theta,psi){ const R=Math.PI/180, f=phi*R, t=(theta||0)*R;
-  const n=[Math.sin(t)*Math.cos(f),Math.sin(f),Math.cos(t)*Math.cos(f)];
-  const u=amV.unit(amWinTurn(amWinRef(n),n,(psi||0)*R)), v=amV.cross(n,u);
-  return amWinQOf(u,v,n); }
-// the plane through points (≥ 3), least squares: the eigenvector of the scatter's smallest eigenvalue (Jacobi, 3×3).
-// eye — where the one placing them stands: n is turned toward it. {ok, n, m, rms} or {ok:false, why}
-function amWinFit(P,eye){
-  if(!P||P.length<3) return {ok:false, why:'צריך 3 נקודות לפחות'};
-  const N=P.length, m=[0,0,0]; for(const p of P){ m[0]+=p[0]/N; m[1]+=p[1]/N; m[2]+=p[2]/N; }
-  const a=[[0,0,0],[0,0,0],[0,0,0]];
-  for(const p of P){ const d=amV.sub(p,m); for(let i=0;i<3;i++) for(let j=0;j<3;j++) a[i][j]+=d[i]*d[j]; }
-  const V=[[1,0,0],[0,1,0],[0,0,1]];
-  for(let sweep=0;sweep<60;sweep++){
-    let off=Math.abs(a[0][1])+Math.abs(a[0][2])+Math.abs(a[1][2]); if(off<1e-300) break;
-    for(const [p,q] of [[0,1],[0,2],[1,2]]){ if(a[p][q]===0) continue;
-      const th=(a[q][q]-a[p][p])/(2*a[p][q]), t=Math.sign(th||1)/(Math.abs(th)+Math.sqrt(th*th+1)), c=1/Math.sqrt(t*t+1), s=t*c;
-      for(let k=0;k<3;k++){ const x=a[k][p], y=a[k][q]; a[k][p]=c*x-s*y; a[k][q]=s*x+c*y; }
-      for(let k=0;k<3;k++){ const x=a[p][k], y=a[q][k]; a[p][k]=c*x-s*y; a[q][k]=s*x+c*y; }
-      for(let k=0;k<3;k++){ const x=V[k][p], y=V[k][q]; V[k][p]=c*x-s*y; V[k][q]=s*x+c*y; } } }
-  const ev=[0,1,2].map(i=>({l:Math.max(0,a[i][i]), v:[V[0][i],V[1][i],V[2][i]]})).sort((x,y)=>x.l-y.l);
-  if(!(ev[2].l>0)||Math.sqrt(ev[1].l/ev[2].l)<1e-6) return {ok:false, why:'הנקודות על קו אחד — המישור לא מוגדר'};   // numerical, not a policy
-  let n=amV.unit(ev[0].v); if(eye&&amV.dot(n,amV.sub(eye,m))<0) n=amV.mul(n,-1);
-  let s2=0; for(const p of P){ const d=amV.dot(amV.sub(p,m),n); s2+=d*d; }
-  return {ok:true, n:n, m:m, rms:Math.sqrt(s2/N)}; }
-// the points' deviation (RMS, metres) from a window's cut plane as it stands now
-function amWinRms(W){ if(!W.pts||!W.pts.length) return null; const A=amWinAxes(W.q), p=amV.add(W.c,amV.mul(A.n,W.h[2]));
-  let s2=0; for(const x of W.pts){ const d=amV.dot(amV.sub(x,p),A.n); s2+=d*d; } return Math.sqrt(s2/W.pts.length); }
-// the cut plane's centre (on the front face)
-function amWinPlaneC(W){ const n=amWinAxes(W.q).n; return amV.add(W.c,amV.mul(n,W.h[2])); }
-// the depth to the model's bound (739 (5א), the plan of ניסויים): the back face at the model's box corner farthest
-// behind the plane. box — the model's bounding box {min:[3], max:[3]} in the screen's coordinates
-function amWinDepthTo(W,box){ const n=amWinAxes(W.q).n, p=amWinPlaneC(W); let d=0;
-  for(let i=0;i<8;i++){ const k=[(i&1)?box.max[0]:box.min[0],(i&2)?box.max[1]:box.min[1],(i&4)?box.max[2]:box.min[2]];
-    d=Math.max(d,amV.dot(amV.sub(p,k),n)); }
-  W.h[2]=d/2; W.c=amV.sub(p,amV.mul(n,W.h[2])); return W; }
-// a new window's name: "חתך א-א" with the first letter no window has (the others' letters never change)
-function amWinName(){ const used=new Set(amWins.map(W=>{ const m=/^(?:חתך|תוכנית|חזית|מבט) (\S+)-\1$/.exec(W.name||''); return m?m[1]:''; }));
-  for(let r=0;;r++) for(const L of AM_WIN_HEB){ const x=r?L+r:L; if(!used.has(x)) return 'חתך '+x+'-'+x; } }
-function amWinId(){ amWinSeq++; return 'w'+amWinSeq; }   // the element model: seq.w, never used twice
-// a window from points that fit a plane: the box over the points' bounding rectangle on it (no margin), its back face at
-// the model's bound; u — the reference of n (ψ = 0). F — amWinFit's answer; box — the model's bounding box; noId — a
-// preview or a refit: no id is taken from the counter
-function amWinMake(P,F,box,noId){ const n=F.n, u=amWinRef(n), v=amV.cross(n,u);
-  let u0=Infinity,u1=-Infinity,v0=Infinity,v1=-Infinity;
-  for(const p of P){ const d=amV.sub(p,F.m), a=amV.dot(d,u), b=amV.dot(d,v); u0=Math.min(u0,a); u1=Math.max(u1,a); v0=Math.min(v0,b); v1=Math.max(v1,b); }
-  const pc=amV.add(F.m,amV.add(amV.mul(u,(u0+u1)/2),amV.mul(v,(v0+v1)/2)));
-  const W={v:1, id:noId?null:amWinId(), name:amWinName(), c:pc, h:[(u1-u0)/2,(v1-v0)/2,0], q:amWinQOf(u,v,n), pts:P.map(p=>p.slice()), rms:F.rms, model_scale_v:0,
-           surface:{from:'mesh', d_mm:75}, hidn:false};   // 753 ע1: the measurement mesh by default; ת2: no outline in front
-  return amWinDepthTo(W,box); }
-// the box turned to new axes about its plane's centre: the plane stays where it was, its sizes stay
-function amWinSetQ(W,q){ const p=amWinPlaneC(W); W.q=q; const n=amWinAxes(q).n; W.c=amV.sub(p,amV.mul(n,W.h[2])); W.rms=amWinRms(W); return W; }
-// the window looking the other way: turned 180° about its v; the plane stays, the depth is the model's bound again
-function amWinFlip(W,box){ const A=amWinAxes(W.q); return amWinDepthTo(amWinSetQ(W,amWinQOf(amV.mul(A.u,-1),A.v,amV.mul(A.n,-1))),box); }
-// a window of the sheet, read — into the screen's coordinates; anything not understood is kept as it came
-function amWinWhy(W){ const n=(a,k)=>Array.isArray(a)&&a.length===k&&a.every(v=>typeof v==='number'&&isFinite(v));
-  if(!W||typeof W!=='object'||Array.isArray(W)) return 'אינו רשומה של חלון';
-  if(typeof W.id!=='string'||!W.id) return 'חסר מזהה';
-  if(!n(W.c,3)) return 'חסר המרכז (שלושה מספרים)';
-  if(!n(W.h,3)||!(W.h[0]>=0&&W.h[1]>=0&&W.h[2]>=0)) return 'הגודל אינו שלושה מספרים שאינם שליליים';
-  if(!n(W.q,4)||!(Math.hypot(W.q[0],W.q[1],W.q[2],W.q[3])>1e-9)) return 'חסר הסיבוב (ארבעה מספרים)';
-  if(W.pts!==undefined&&!(Array.isArray(W.pts)&&W.pts.every(p=>n(p,3)))) return 'הנקודות אינן שלשות של מספרים';
-  return ''; }
-var amWinBad=[];
-// the sheet's `drawing` read: its windows into the screen (a newer one kept as it came), the counter of ids
-function amDrawingSet(D){ amDrawing=(D&&typeof D==='object'&&!Array.isArray(D))?D:null;
-  const S=amDrawing&&amDrawing.seq; amWinSeq=(S&&typeof S.w==='number'&&isFinite(S.w))?S.w:0;
-  amWinsSet(amDrawing?amDrawing.windows:null); }
-function amWinsSet(list){ amWins.length=0; amWinBad=[]; amWinNewer=0; const o=amWinOrg(), seen=new Set();
-  (Array.isArray(list)?list:[]).forEach((W,i)=>{
-    if(W&&typeof W==='object'&&typeof W.v==='number'&&W.v>1){ amWins.push({_keep:W, id:W.id, name:String(W.name||'')}); amWinNewer++; return; }
-    const why=amWinWhy(W)||(seen.has(W.id)?'מזהה כפול':'');
-    if(why){ amWinBad.push('חלון '+(i+1)+((W&&typeof W.name==='string'&&W.name)?' ("'+W.name+'")':'')+': '+why); return; }
-    seen.add(W.id); { const m=/^w([0-9]+)$/.exec(W.id); if(m&&+m[1]>amWinSeq) amWinSeq=+m[1]; }   // the counter never behind an id in use
-    const L0=Math.hypot(W.q[0],W.q[1],W.q[2],W.q[3]), L=Math.abs(L0-1)<1e-6?1:L0;   // a kept q is read as it is: in and out leave it the same to the last digit
-    amWins.push(Object.assign({},W,{c:W.c.map((v,j)=>v-o[j]), h:W.h.slice(), q:W.q.map(v=>v/L),
-      pts:(W.pts||[]).map(p=>p.map((v,j)=>v-o[j])), name:String(W.name||('חלון '+(i+1)))})); });
-  amWinRev++;
-  if(typeof amWinAfter==='function') amWinAfter();
-  if((amWinBad.length||amWinNewer)&&typeof amTell==='function') setTimeout(()=>{ const t=[];
-    if(amWinBad.length) t.push('בגיליון נמצאו חלונות שאינם תקינים, והם לא נטענו:\n'+amWinBad.map(s=>'• '+s).join('\n'));
-    if(amWinNewer) t.push((amWinNewer===1?'חלון אחד בעבודה הוא':'ב-'+amWinNewer+' חלונות בעבודה הם')+' מגרסה חדשה יותר של התוכנה: '+(amWinNewer===1?'הוא נשמר':'הם נשמרים')+' כמו שהגיע, ואינו מוצג כאן.');
-    if(t.length) amTell(t.join('\n\n')); amWinBad=[]; amWinNewer=0; },0); }
-// the list as the sheet keeps it: in the model's coordinates, to 0.01 mm (q to 1e-9); a field not of this part is kept
-function amWinsOut(){ const o=amWinOrg(), r=v=>Math.round(v*1e5)/1e5, rq=v=>Math.round(v*1e9)/1e9;
-  return amWins.map(W=>{ if(W._keep) return W._keep; const x=Object.assign({},W,{id:W.id, name:W.name, c:W.c.map((v,j)=>r(v+o[j])), h:W.h.map(r), q:W.q.map(rq),
-      pts:(W.pts||[]).map(p=>p.map((v,j)=>r(v+o[j]))), rms:(typeof W.rms==='number'&&isFinite(W.rms))?Math.round(W.rms*1e6)/1e6:null,
-      model_scale_v:(typeof W.model_scale_v==='number')?W.model_scale_v:0});
-    if(!W.off) delete x.off; return x; }); }
-// the sheet's `drawing`, as it came with this part's windows and counter in it (null — the work has none and had none)
-function amDrawingOut(){ if(!amDrawing&&!amWins.length) return null;
-  const D=Object.assign({}, amDrawing||{v:1, seq:{w:0,c:0,e:0,h:0,s:0,L:0,n:0}});
-  const S0=(D.seq&&typeof D.seq==='object')?D.seq:null;
-  if(!S0||!(S0.w>=amWinSeq)) D.seq=Object.assign({}, S0||{}, {w:amWinSeq});
-  if(('windows' in D)||amWins.length) D.windows=amWinsOut();
-  return D; }
 // 557 (Eli, Arena_Ashdod at 98%: "במקום בניה הדרגתית של השקיפות אני מקבל הרבה פעמים אזורים שקופים ואזורים אטומים"; "לפי ההמלצה"):
 // the model below 100% drawn as TWO layers. See-through with no depth (265) blends the surfaces along a ray in the order of the
 // file, not of distance — at 98% the last drawn of the roof, its underside or the stand below wins, in patches with straight
@@ -6973,10 +6845,7 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
              // 644: a sheet with a volume marking needs reader 10 — an older one would drop the marking without a word
              // 640: a tag's photos are a list (`imgs`) — a reader of before it reads `img` and would drop them without a word
              minReader:Math.max(tags.some(g=>g.imgs&&g.imgs.length)?13:1, H.volMark?10:1, types.some(T=>T.hasProb&&T.prob)?11:1, types.some(T=>(T.ops||[]).some(o=>o.t==='minus'))?12:1, (SMR.length?8:SMR.some(r=>r.level>SM_SOFT)?7:((SMR.some(r=>r.pc)||[...smTs.values()].some(t=>t.ops.length))?6:(tags.length?5:(SMR.length?4:((rulPts.length||polys.length)?3:(MEMBRANES.length?2:1))))))),   // 335: a smooth line needs reader 6 · 382: a level above 10, reader 7
-             viewCrops:(typeof amCropsOut==='function')?amCropsOut():[],
-             // 732 א (747, the element model): the drawing — the windows in the model's coordinates, everything else of it as
-             // it came; a work that has none writes none
-             ...((typeof amDrawingOut==='function')?(d=>d?{drawing:d}:{})(amDrawingOut()):{}),   // 721: the display crops, in the model's coordinates — one list for the three screens
+             viewCrops:(typeof amCropsOut==='function')?amCropsOut():[],   // 721: the display crops, in the model's coordinates — one list for the three screens
              tagTypes:tagTypes.map(T=>({id:T.id,name:T.name,color:T.hex,hid:!!T.hid,repHid:!!T.repHid})),
              tags:tags.map(g=>({id:g.id,t:g.t,p:g.p.slice(),nrm:g.nrm?g.nrm.slice():null,
                                 title:g.title,text:g.text,imgs:(g.imgs||[]).slice()})),
@@ -6990,8 +6859,6 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
              jobId:H.jobId, exportedBy:H.exportedBy};   // the iPad's identity fields, now on every sheet
     // 721: a stroke cut by a display crop (op.k) needs reader 14 — an older one would give it back what was cut
     if(types.some(T=>(T.ops||[]).some(q=>q.t==='balls'&&q.k))) o.minReader=Math.max(o.minReader,14);
-    // 732 א: a sheet with a drawing needs reader 15 — an older one would drop it without a word
-    if(o.drawing) o.minReader=Math.max(o.minReader,15);
     if(withDerived){
       // 324: every layer with the parts of the sub-faces on its line — the report counts them
       // as the screen does, and draws them as the screen does
@@ -7717,7 +7584,7 @@ const amPal=(function(){
   // Same translator as the editor, in the same words: a flat sub-face index means something
   // only together with the counts it was written against, and the sheet carries those
   // counts. The file alone decides — no history, no server, no memory of another device.
-  const AM_SHEET_READER = 15;  // 732 א: windows (carried whole) · 721: a stroke cut by a display crop (op.k) · 640: a tag names several photos (imgs) · 651ב: a minus among a layer's acts · 677: a learned layer's probabilities a sub-face (probS) ·  // 644: the volume marking, carried (volMark) · 433: one brush, a level per layer · 571: Ada's acts and their records   // 1 = marks only; 2 = membranes; 3 = the ruler (251); 5 = tags (332); 6 = the smooth line (335); 7 = levels 11-20 (382)
+  const AM_SHEET_READER = 14;  // 721: a stroke cut by a display crop (op.k) · 640: a tag names several photos (imgs) · 651ב: a minus among a layer's acts · 677: a learned layer's probabilities a sub-face (probS) ·  // 644: the volume marking, carried (volMark) · 433: one brush, a level per layer · 571: Ada's acts and their records   // 1 = marks only; 2 = membranes; 3 = the ruler (251); 5 = tags (332); 6 = the smooth line (335); 7 = levels 11-20 (382)
   const AM_SUB_SCHEME = (am.subScheme===2)?2:1;   // 539: 1 — one k; 2 — a target size, k_f = sqrt(cnt) (the work says which)
   function amB64u8(b){ const t=atob(b), a=new Uint8Array(t.length);
     for(let i=0;i<t.length;i++) a[i]=t.charCodeAt(i); return a; }
@@ -7817,8 +7684,7 @@ const amPal=(function(){
     }
     MEMBRANES = Array.isArray(sh.membranes) ? sh.membranes : [];
     VOL_LAYERS = Array.isArray(sh.volLayers) ? sh.volLayers : [];
-    amDrawingSet(sh.drawing);   // 732 א: the work's drawing — carried, and written back with the sheet as it came
-  amCropsSet(sh.viewCrops);   // 721: the work's display crops — kept, and written back with the sheet
+    amCropsSet(sh.viewCrops);   // 721: the work's display crops — kept, and written back with the sheet
     VOL_MARK = (sh.volMark && typeof sh.volMark === 'object') ? sh.volMark : null;      // 644: carried, as it came
     for(const L of [...lines]) delLine(L);
     for(const m of [...xmarks]) delX(m);
