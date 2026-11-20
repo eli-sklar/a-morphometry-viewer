@@ -2588,8 +2588,9 @@ mat.onBeforeCompile=sh=>{
               for(const g of A){ if(g>=N) continue; const dx=cen[g*3]-x, dy=cen[g*3+1]-y, dz=cen[g*3+2]-z, q2=dx*dx+dy*dy+dz*dz;
                 if(q2<=Rn*Rn&&!other(g)){ ok=false; break; }
                 if(q2<=Rg*Rg&&!S[g]){ en.cur=g; if(ccField(en,cen[g*3],cen[g*3+1],cen[g*3+2])<0){ ok=false; break; } } } }   // the guard
-          if(ok) for(const lf of longF){ if(lf.lo[0]>x+d||lf.hi[0]<x-d||lf.lo[1]>y+d||lf.hi[1]<y-d||lf.lo[2]>z+d||lf.hi[2]<z-d) continue;
-            if(!other(lf.f)){ ok=false; break; } }   // the long ones, by their box: their centres may lie past the reach
+          if(ok){ const LI=amLongIn(longF,x-d,y-d,z-d,x+d,y+d,z+d);   // 742 (2): only those whose box can meet the dab's (amLongIn)
+            for(let n=0,ne=LI?LI.length:longF.length;n<ne;n++){ const lf=longF[LI?LI[n]:n]; if(lf.lo[0]>x+d||lf.hi[0]<x-d||lf.lo[1]>y+d||lf.hi[1]<y-d||lf.lo[2]>z+d||lf.hi[2]<z-d) continue;
+            if(!other(lf.f)){ ok=false; break; } } }   // the long ones, by their box: their centres may lie past the reach
           if(ok) for(const f of F) own.add(f); } }
       en.fvo=fv; en.bto=bitten;   // 710א: what the plan read of every crossed sub-face — kept on the pieces (amMarkLocalG)
       for(const f of mixed) if(S[f]||own.has(f)||(seeds&&seeds.has(f))||byWhole.has(f)){band.add(f);q.push(f);}
@@ -2625,8 +2626,13 @@ mat.onBeforeCompile=sh=>{
   let ccLongFor=null, ccLong=null;
   function* ccLongFacesG(){   // 555: as steps; ccLongFaces runs it to the end at once
     if(ccLongFor===pos) return ccLong;
-    const R=ccReach(), L=[];
+    const R=ccReach(), L=[], R2=R*R*(1-1e-9);
     for(let f=0;f<N;f++){ if((f&16383)===16383) yield; const o=f*9; let e=0;
+      // 742 (3): an edge's square first — a face all of whose squares are below R² by a margin a billion times the arithmetic's
+      // error has no edge longer than R, and is not long; any other is measured exactly as before (Math.hypot)
+      let sh=true;
+      for(let c=0;c<3&&sh;c++){ const j=(c+1)%3, dx=pos[o+c*3]-pos[o+j*3], dy=pos[o+c*3+1]-pos[o+j*3+1], dz=pos[o+c*3+2]-pos[o+j*3+2]; if(!(dx*dx+dy*dy+dz*dz<=R2)) sh=false; }
+      if(sh) continue;
       for(let c=0;c<3;c++){ const j=(c+1)%3; e=Math.max(e,Math.hypot(pos[o+c*3]-pos[o+j*3],pos[o+c*3+1]-pos[o+j*3+1],pos[o+c*3+2]-pos[o+j*3+2])); }
       if(e>R){ const lo=[Infinity,Infinity,Infinity], hi=[-Infinity,-Infinity,-Infinity];
         for(let c=0;c<3;c++) for(let k=0;k<3;k++){ lo[k]=Math.min(lo[k],pos[o+c*3+k]); hi[k]=Math.max(hi[k],pos[o+c*3+k]); }
@@ -2822,19 +2828,23 @@ mat.onBeforeCompile=sh=>{
     { const DG=new Map(), rc=reach, R2=reach*reach;
       for(let i=0;i<pts.length;i+=3){ if((++yk&4095)===0) yield 0.15; const k=ckey(Math.floor(pts[i]/rc),Math.floor(pts[i+1]/rc),Math.floor(pts[i+2]/rc));
         let L=DG.get(k); if(!L){ L=[]; DG.set(k,L); } L.push(i); }
-      const far=[];
+      const far=[], FC={k:-2, l:null, m:new Map()};
       for(const f of region){ if((++yk&255)===0) yield 0.15;
         const x=cen[f*3], y=cen[f*3+1], z=cen[f*3+2];
         const ix=Math.floor(x/rc), iy=Math.floor(y/rc), iz=Math.floor(z/rc); let near=false;
-        for(let a=-1;a<=1&&!near;a++) for(let b=-1;b<=1&&!near;b++) for(let c=-1;c<=1&&!near;c++){
-          const L=DG.get(ckey(ix+a,iy+b,iz+c)); if(!L) continue;
-          for(const i of L){ const dx=pts[i]-x, dy=pts[i+1]-y, dz=pts[i+2]-z; if(dx*dx+dy*dy+dz*dz<=R2){ near=true; break; } } }
+        // 742 (1): the dabs of the 27 cells around this sub-face's cell, gathered once for the cell (amFarList) — the same
+        // dabs as the 27 lookups found, and the same answer: is one of them within the reach
+        const L=amFarList(FC,DG,ix,iy,iz);
+        for(let j=0;j<L.length;j++){ const i=L[j], dx=pts[i]-x, dy=pts[i+1]-y, dz=pts[i+2]-z; if(dx*dx+dy*dy+dz*dz<=R2){ near=true; break; } }
         if(!near) far.push(f); }
       for(const f of far){ if((++yk&16383)===0) yield 0.16; region.delete(f); if(T.band.has(f)) outer.add(f); } }
     const pl=[Infinity,Infinity,Infinity], ph=[-Infinity,-Infinity,-Infinity];
     for(let i=0;i<pts.length;i+=3) for(let k=0;k<3;k++){ pl[k]=Math.min(pl[k],pts[i+k]); ph[k]=Math.max(ph[k],pts[i+k]); }
     let lg=ccLongFacesG(), lr=lg.next(); while(!lr.done){ yield 0.17; lr=lg.next(); }
-    for(const q of lr.value){ if((++yk&63)===0) yield 0.18;
+    // 742 (2): the long faces whose box can meet the dabs' box — from their index (amLongIn), in their own order; the same
+    // two tests decide. No index answer (a box too large to be worth it): all of them, as before
+    const LF=lr.value, LI=amLongIn(LF,pl[0]-rmax,pl[1]-rmax,pl[2]-rmax,ph[0]+rmax,ph[1]+rmax,ph[2]+rmax);
+    for(let n=0,ne=LI?LI.length:LF.length;n<ne;n++){ const q=LF[LI?LI[n]:n]; if((++yk&63)===0) yield 0.18;
       if(q.hi[0]<pl[0]-rmax||q.lo[0]>ph[0]+rmax||q.hi[1]<pl[1]-rmax||q.lo[1]>ph[1]+rmax||q.hi[2]<pl[2]-rmax||q.lo[2]>ph[2]+rmax) continue;
       for(let i=0;i<pts.length;i+=3)
         if(pts[i]>=q.lo[0]-rmax&&pts[i]<=q.hi[0]+rmax&&pts[i+1]>=q.lo[1]-rmax&&pts[i+1]<=q.hi[1]+rmax&&pts[i+2]>=q.lo[2]-rmax&&pts[i+2]<=q.hi[2]+rmax){ region.add(q.f); break; } }
@@ -2879,6 +2889,52 @@ mat.onBeforeCompile=sh=>{
       const L=grid.get(ckey(ix+a,iy+b,iz+c)); if(!L) continue;
       const inner=Math.abs(a)<=span&&Math.abs(b)<=span&&Math.abs(c)<=span;
       for(const f of L){ if(inner) region.add(f); else if(T.band.has(f)) outer.add(f); } }
+  }
+  // 742 (1) (730 (3), the brush on large works: the 27 lookups of every sub-face were the call's largest cost): the dabs of
+  // the 27 cells around the cell (ix, iy, iz), in the order the lookups found them, kept for the call (FC) — the sub-faces of
+  // a cell share them. The key is the cell's own numbers, exact (ckey is a hash: two cells may share it, and a list kept
+  // under it would serve the wrong cell); a cell beyond the exact keys gets its list gathered and not kept. FC null: none kept
+  function amFarList(FC,DG,ix,iy,iz){
+    const key=(ix>-512&&ix<512&&iy>-512&&iy<512&&iz>-512&&iz<512)?(((ix+512)<<20)|((iy+512)<<10)|(iz+512))
+             :((ix>-65536&&ix<65536&&iy>-65536&&iy<65536&&iz>-65536&&iz<65536)?((ix+65536)*131072+(iy+65536))*131072+(iz+65536):-1);
+    if(FC&&key>=0){ if(key===FC.k) return FC.l; const K=FC.m.get(key); if(K){ FC.k=key; FC.l=K; return K; } }
+    const out=[];
+    for(let a=-1;a<=1;a++) for(let b=-1;b<=1;b++) for(let c=-1;c<=1;c++){
+      const L=DG.get(ckey(ix+a,iy+b,iz+c)); if(!L) continue;
+      for(let j=0;j<L.length;j++) out.push(L[j]); }
+    if(FC&&key>=0){ FC.m.set(key,out); FC.k=key; FC.l=out; }
+    return out;
+  }
+  // 742 (2): the long faces (ccLongFacesG) by place — every one in the cells of 15 cm its box covers; a box over more than
+  // 64 cells, or not finite, in a list of its own that every question gets. Built once for the list (kept on it).
+  // amLongIn: the numbers in L of the faces whose box may meet [lo, hi] — every one that does, perhaps a few that do not
+  // (the caller's own test decides), ascending (the order they are in L). null: a box with more cells than the index —
+  // the caller looks at all of them, as before; and a box that is not a box (NaN, lo above hi) the same
+  function amLongIx(L){
+    if(L.__amIx) return L.__amIx;
+    const CS=0.15, m=new Map(), big=[];
+    for(let n=0;n<L.length;n++){ const q=L[n];
+      const x0=Math.floor(q.lo[0]/CS), x1=Math.floor(q.hi[0]/CS), y0=Math.floor(q.lo[1]/CS), y1=Math.floor(q.hi[1]/CS),
+            z0=Math.floor(q.lo[2]/CS), z1=Math.floor(q.hi[2]/CS), nc=(x1-x0+1)*(y1-y0+1)*(z1-z0+1);
+      if(!(nc>=1&&nc<=64)){ big.push(n); continue; }
+      for(let x=x0;x<=x1;x++) for(let y=y0;y<=y1;y++) for(let z=z0;z<=z1;z++){ const k=ckey(x,y,z); let A=m.get(k); if(!A){ A=[]; m.set(k,A); } A.push(n); } }
+    const ix={CS:CS, m:m, big:big, seen:new Int32Array(L.length), st:0};
+    Object.defineProperty(L,'__amIx',{value:ix, enumerable:false, configurable:true});
+    return ix;
+  }
+  function amLongIn(L,lx,ly,lz,hx,hy,hz){
+    if(!L.length) return null;
+    if(!(lx<=hx&&ly<=hy&&lz<=hz)) return null;
+    const ix=amLongIx(L), CS=ix.CS;
+    const x0=Math.floor(lx/CS), x1=Math.floor(hx/CS), y0=Math.floor(ly/CS), y1=Math.floor(hy/CS), z0=Math.floor(lz/CS), z1=Math.floor(hz/CS);
+    const nc=(x1-x0+1)*(y1-y0+1)*(z1-z0+1);
+    if(!(nc>=1&&nc<=ix.m.size)) return null;
+    const st=++ix.st, S=ix.seen, out=ix.big.slice();
+    for(const n of ix.big) S[n]=st;
+    for(let x=x0;x<=x1;x++) for(let y=y0;y<=y1;y++) for(let z=z0;z<=z1;z++){ const A=ix.m.get(ckey(x,y,z)); if(!A) continue;
+      for(let j=0;j<A.length;j++){ const n=A[j]; if(S[n]!==st){ S[n]=st; out.push(n); } } }
+    out.sort((a,b)=>a-b);
+    return out;
   }
   function amOpPts(op){ if(op.t==='balls') return op.c;
     const p=[]; for(const f of (op.t==='minus'?op.F:op.m.keys())) p.push(cen[f*3],cen[f*3+1],cen[f*3+2]); return p; }
