@@ -726,7 +726,7 @@ function amFrameMove(boxDrag,ray,box,size,done){
    A screen registers each of its boxes once: amFrameReg(name, {box, handles, apply, minH}) — box() the box now (or null:
    nothing to move), handles() the handles drawn now, apply(fn) runs fn(box) — the change — and then everything the
    screen does after a drag of that box (redraw, its readers, its save, its history). A press on a handle tells it
-   (amFrameChoose); any other press, Esc, or the box gone, unchoose it. A screen that redraws its frame calls
+   (amFrameChoose); any other press, Esc (which then goes on to do what it did), or the box gone, unchoose it. A screen that redraws its frame calls
    amFrameLight(name) so the chosen handle is lit in the new drawing. */
 var amFrameRegs={}, amFrameSel=null, amFrameKeysWired=false;
 const AM_FRAME_STEP=0.01, AM_FRAME_FINE=0.001, AM_FRAME_DEG=1, AM_FRAME_DEG_FINE=0.1, AM_FRAME_LIT=0xffffff;
@@ -783,7 +783,9 @@ function amFrameKeysOn(){ if(amFrameKeysWired||typeof window==='undefined') retu
   window.addEventListener('pointerdown',()=>{ amFrameUnchoose(); },true);
   window.addEventListener('keydown',e=>{
     if(!amFrameSel) return;
-    if((e.key||'')==='Escape'){ amFrameUnchoose(); e.preventDefault(); e.stopImmediatePropagation(); return; }   // the first Esc lets the handle go
+    // Esc lets the chosen handle go, and goes on to do what it did before (457/468: it closes the map's frame; it takes a crop's
+    // handles away) — the window's own Esc waits for a second press (win.js reads amFrameSel before this runs)
+    if((e.key||'')==='Escape'){ amFrameUnchoose(); return; }
     const s=amFrameKey(e); if(!s) return;
     const R=amFrameRegs[amFrameSel.reg], B=R&&R.box();
     if(!B){ amFrameUnchoose(); return; }
