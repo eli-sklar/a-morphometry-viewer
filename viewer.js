@@ -79,6 +79,34 @@ function snapRead(){
       q.onsuccess=()=>res(q.result||null); q.onerror=()=>res(null);}catch(_){res(null);}
   });
 }
+/* 751 (6) (Eli: "(א)"): a recovery copy whose restore failed was written over by the next change (snapPut) — the
+   changes it held, not yet in a sheet, were gone. It is kept aside now, under its own key, as a list (a second failure
+   does not push out the first), and offered again at the next opening of this work (amAsideOffer). */
+const asideKey=()=>jobKey()+':loadfail';
+function asideRead(){
+  return new Promise(res=>{
+    if(!db||!AM)return res([]);
+    try{const q=db.transaction('snap').objectStore('snap').get(asideKey());
+      q.onsuccess=()=>res((q.result&&Array.isArray(q.result.list))?q.result.list:[]); q.onerror=()=>res([]);}catch(_){res([]);}
+  });
+}
+function asideWrite(list){
+  return new Promise(res=>{
+    if(!db||!AM)return res(false);
+    try{const tx=db.transaction('snap','readwrite'), st=tx.objectStore('snap');
+      if(list.length) st.put({list:list},asideKey()); else st.delete(asideKey());
+      tx.oncomplete=()=>res(true); tx.onerror=tx.onabort=()=>res(false);}catch(_){res(false);}
+  });
+}
+async function asideKeep(sn,why){
+  const L=await asideRead(), s=JSON.stringify(sn.sheet);
+  if(!L.some(x=>JSON.stringify(x.sheet)===s)) L.push({t:sn.t,sheet:sn.sheet,why:String(why||'').slice(0,300)});
+  return asideWrite(L);
+}
+async function asideDrop(it){
+  const s=JSON.stringify(it.sheet);
+  return asideWrite((await asideRead()).filter(x=>JSON.stringify(x.sheet)!==s));
+}
 
 /* ================= boot: renderer first, engine wires up per loaded file ====== */
 const $=id=>document.getElementById(id);
@@ -7730,8 +7758,22 @@ const amPal=(function(){
 
   /* ---- 327: the recovery copy of THIS work, offered back when it differs ----
      compared without the moment it was written: a copy of exactly what loaded is not news */
-  dbReady.then(snapRead).then(async sn=>{
-    try{
+  // 751 (6): what an earlier opening kept aside — read before this one, offered after its own copy
+  async function amAsideOffer(list){
+    for(const it of (list||[]).slice().reverse()){
+      const when=new Date(it.t).toLocaleString('he-IL');
+      const v=await amAsk('בפתיחה קודמת עותק של העבודה הזאת לא שוחזר, והוא נשמר בצד (נשמר '+when+').\nשחזור מחליף את מה שעל המסך.',
+                          [{t:'לשחזר',v:'restore',primary:true},{t:'לא עכשיו',v:'later'},{t:'למחוק את העותק',v:'drop'}],'later');
+      if(v==='restore'){
+        try{ applySheet(it.sheet); markUnexported(true); await asideDrop(it); }
+        catch(ex){ amTell('השחזור נכשל:\n'+((ex&&ex.message)||ex)+'\nהעותק נשאר בצד, ויוצע שוב בפתיחה הבאה.'); }
+        return;
+      }
+      if(v==='drop') await asideDrop(it);
+    }
+  }
+  dbReady.then(()=>Promise.all([snapRead(),asideRead()])).then(async ([sn,aside])=>{
+    try{ await (async()=>{
       if(!sn||!sn.sheet) return;
       // 494 (3): compared without the derived fields too — a copy written before 494 carries them, and is the same work
       const bare=o=>{ const c=Object.assign({},o); for(const k of ['saved','repairFaces','areaM2','unionM2','typeAreas','lenTotals','cntTotals']) delete c[k]; return JSON.stringify(c); };
@@ -7741,9 +7783,11 @@ const amPal=(function(){
       if(await amAsk('נמצא עותק של העבודה הזאת מהביקור הקודם, עם שינויים שלא יוצאו לגיליון (נשמר '+when+').',
                      [{t:'לשחזר',v:true,primary:true},{t:'לא לשחזר',v:false}],false)){
         try{ applySheet(sn.sheet); markUnexported(true); }
-        catch(ex){ amTell('השחזור נכשל:\n'+((ex&&ex.message)||ex)+'\nהעבודה נשארה כפי שנטענה.'); }
+        catch(ex){ const why=(ex&&ex.message)||String(ex), kept=await asideKeep(sn,why);   // 751 (6): aside, before the next change writes over it
+          amTell('השחזור נכשל:\n'+why+'\n'+(kept?'העותק נשמר בצד, ויוצע שוב בפתיחה הבאה של העבודה.'
+                                                    :'לא היה אפשר לשמור את העותק בצד; אם תמשיך לעבוד, הוא יוחלף.')); }
       } else snapDrop();
-    } finally { amSnapOn=true; }
+    })(); await amAsideOffer(aside); } finally { amSnapOn=true; }
   });
 
   /* exposed for the sheet-import path and the smoke harness — not a public API */
