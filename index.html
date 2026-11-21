@@ -31,6 +31,11 @@
   #bar .zone{display:flex;flex-direction:column;gap:2px;background:#0003;padding:2px 7px 4px;border-radius:2px;flex:0 0 auto}
   #bar .zt{font-size:11px;line-height:13px;color:#8a8272}
   #bar .zi{display:flex;gap:4px;align-items:center}
+  /* 745 (the coordinator, 21/11): on a narrow screen (an iPad upright, 768) the "תצוגה" zone was wider than the screen and
+     "＋ קיצוץ" lay outside it, out of reach (#bar does not scroll). A zone no wider than the row, its controls on a second
+     line inside it when they do not fit */
+  #bar .zone{max-width:100%}
+  #bar .zi{flex-wrap:wrap}
   #layerRow{flex-wrap:nowrap!important;overflow-x:auto;padding-bottom:2px;touch-action:none;overscroll-behavior:contain}   /* 452: dragged by viewer.js, not by the browser */
   #layerRow .grp{flex:0 0 auto}
   #palCrop{display:inline-flex;align-items:center;gap:4px}   /* 745: in the "תצוגה" zone, as in training and the viewer */
