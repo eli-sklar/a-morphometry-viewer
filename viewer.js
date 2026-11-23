@@ -686,8 +686,13 @@ function amFrameGroup(box,size,rotAxes,look){
   group.add(cg);
   return {group,handles};
 }
-// the handle under the ray (already set from the press), or null — one raycast, at the press only
-function amFrameHit(ray,handles){const h=ray.intersectObjects(handles,false);return h.length?h[0].object:null;}
+// the handle under the ray (already set from the press), or null — one raycast, at the press only.
+// 732 א (the coordinator, 20/11): when the ray meets several handles — the centre first, then a face's spike, then a turning
+// arc; among the same kind the nearest. Seen face on (a window's own view) the depth edges' arcs fall on the side spikes
+// and the front spike on the centre, and the nearest would have been the wrong one
+function amFrameHit(ray,handles){const h=ray.intersectObjects(handles,false);if(!h.length)return null;
+  const rank=o=>{const u=o.userData||{};return u.center?0:(u.rot?2:1);};let b=h[0];
+  for(const x of h)if(rank(x.object)<rank(b.object))b=x;return b.object;}
 // a press on handle h (the ray already set from it): the drag's state. A turn shows its full
 // ring in `scene` for the duration of the drag — the caller removes boxDrag.ring at the release
 function amFrameStart(h,ray,camera,box,scene,size,look){
@@ -736,6 +741,86 @@ function amFrameMove(boxDrag,ray,box,size,done){
   box.h.setComponent(boxDrag.axis,nh);
   box.c.copy(boxDrag.cStart).addScaledVector(dirW,grow);
   done();}
+/* 739 (5ה), Eli 19/11: "מאשר את ההמלצה ומבקש להכיל אותה על כל התיבות בכל המסכים" — a press on a handle CHOOSES it (it
+   is lit, and stays chosen after the release); Shift+arrow moves it 1 cm, Shift+Ctrl+arrow 1 mm — on every box of this
+   frame, in every screen. With no handle chosen the arrows stay as they were (483).
+   What a step does, by the handle (732 א, approved by the coordinator 20/11):
+   - a face's spike: the face moves along its own axis; the arrow that points the way the face's outward direction runs
+     on the screen grows the box, the opposite one shrinks it; when that axis points almost at the eye (its picture on the
+     screen shorter than 0.3 of its length), up and right grow. The opposite face stays put (as a drag).
+   - the centre: along the box's axis whose picture on the screen runs most nearly with the arrow; Shift+PageUp /
+     Shift+PageDown along the box's axis nearest the line of sight — away from the eye / toward it (the six directions).
+   - a turning arc: 1° (Shift) or 0.1° (Shift+Ctrl) about its axis; right and up turn the positive way.
+   A screen registers each of its boxes once: amFrameReg(name, {box, handles, apply, minH}) — box() the box now (or null:
+   nothing to move), handles() the handles drawn now, apply(fn) runs fn(box) — the change — and then everything the
+   screen does after a drag of that box (redraw, its readers, its save, its history). A press on a handle tells it
+   (amFrameChoose); any other press, Esc (which then goes on to do what it did), or the box gone, unchoose it. A screen that redraws its frame calls
+   amFrameLight(name) so the chosen handle is lit in the new drawing. */
+var amFrameRegs={}, amFrameSel=null, amFrameKeysWired=false;
+const AM_FRAME_STEP=0.01, AM_FRAME_FINE=0.001, AM_FRAME_DEG=1, AM_FRAME_DEG_FINE=0.1, AM_FRAME_LIT=0xffffff;
+function amFrameReg(name,R){ amFrameRegs[name]=R; amFrameKeysOn(); }
+// what a handle is, kept as words (the frame is drawn anew at every change, so the object itself does not last)
+function amFrameKind(h){ const u=(h&&h.userData)||{};
+  if(u.center) return {center:true}; if(u.rot) return {rot:true, axis:u.axis}; if(u.axis!==undefined) return {axis:u.axis, sign:u.sign}; return null; }
+function amFrameSame(a,b){ return !!a&&!!b&&!!a.center===!!b.center&&!!a.rot===!!b.rot&&a.axis===b.axis&&a.sign===b.sign; }
+function amFrameChoose(name,h){ const k=amFrameKind(h); const was=amFrameSel; amFrameSel=k?{reg:name, k:k}:null;
+  if(was&&was.reg!==name) amFrameLight(was.reg); amFrameLight(name); }
+function amFrameUnchoose(){ const was=amFrameSel; amFrameSel=null; if(was) amFrameLight(was.reg); }
+// the chosen handle lit (white) in the frame drawn now; the others in their own colours
+function amFrameLight(name){ const R=amFrameRegs[name]; if(!R) return; const hs=R.handles()||[];
+  const on=amFrameSel&&amFrameSel.reg===name?amFrameSel.k:null;
+  const paint=(o,lit)=>{ if(!o.material||!o.material.color) return; if(o.material.userData.amCol0===undefined) o.material.userData.amCol0=o.material.color.getHex();
+    o.material.color.setHex(lit?AM_FRAME_LIT:o.material.userData.amCol0); };
+  for(const h of hs){ const lit=!!on&&amFrameSame(amFrameKind(h),on);
+    if(h.userData.center&&h.parent) h.parent.children.forEach(o=>paint(o,lit)); else paint(h,lit); }
+  if(typeof invalidate==='function') invalidate(); }
+// the key's step, or null: Shift (+Ctrl for the fine step) with an arrow or PageUp/PageDown, not in a text field
+function amFrameKey(e){
+  const v={ArrowLeft:[-1,0,0],ArrowRight:[1,0,0],ArrowUp:[0,1,0],ArrowDown:[0,-1,0],PageUp:[0,0,1],PageDown:[0,0,-1]}[e.key];
+  if(!v||!e.shiftKey||e.altKey||e.metaKey) return null;
+  const t=e.target, tag=(t&&t.tagName)||'';
+  if(tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT'||(t&&t.isContentEditable)) return null;
+  const fine=!!e.ctrlKey;
+  return {dx:v[0], dy:v[1], dz:v[2], step:fine?AM_FRAME_FINE:AM_FRAME_STEP, deg:fine?AM_FRAME_DEG_FINE:AM_FRAME_DEG}; }
+// one step of handle k on box {c,h,q} (THREE vectors / quaternion), seen by `camera`: the box changes in place; true if it did
+function amFrameNudge(k,box,camera,s,minH){
+  camera.updateMatrixWorld(); const m=camera.matrixWorld.elements;
+  const R=new THREE.Vector3(m[0],m[1],m[2]).normalize(), U=new THREE.Vector3(m[4],m[5],m[6]).normalize(),
+        F=new THREE.Vector3(-m[8],-m[9],-m[10]).normalize();           // right, up, into the screen
+  const S=R.clone().multiplyScalar(s.dx).addScaledVector(U,s.dy);       // the arrow, in the world
+  const ax=i=>AXV[i].clone().applyQuaternion(box.q).normalize();
+  const flat=d=>d.clone().addScaledVector(F,-d.dot(F));                 // its picture on the screen
+  if(k.rot){ if(s.dz) return false;
+    const a=(s.dx+s.dy>0?1:-1)*s.deg*Math.PI/180;
+    box.q.copy(new THREE.Quaternion().setFromAxisAngle(ax(k.axis),a).multiply(box.q)); return true; }
+  if(k.center){ let best=-1, bi=0;
+    for(let i=0;i<3;i++){ const a=ax(i), sc=s.dz?Math.abs(a.dot(F)):Math.abs(flat(a).dot(S)); if(sc>best){ best=sc; bi=i; } }
+    const a=ax(bi), sg=s.dz?Math.sign(a.dot(F))*s.dz:Math.sign(a.dot(S)); if(!sg) return false;
+    box.c.addScaledVector(a,sg*s.step); return true; }
+  const dirW=ax(k.axis).multiplyScalar(k.sign);
+  let g;
+  if(s.dz) g=Math.sign(dirW.dot(F))*s.dz;
+  else { const p=flat(dirW), L=p.length(), c=L>1e-12?p.dot(S)/L:0;
+    g=(L>=0.3&&Math.abs(c)>=0.3)?Math.sign(c):((s.dx+s.dy>0)?1:-1); }
+  if(!g) return false;
+  const h0=box.h.getComponent(k.axis), nh=Math.max(minH||0,h0+g*s.step/2), grow=nh-h0;
+  if(grow===0) return false;
+  box.h.setComponent(k.axis,nh); box.c.addScaledVector(dirW,grow); return true; }
+function amFrameKeysOn(){ if(amFrameKeysWired||typeof window==='undefined') return; amFrameKeysWired=true;
+  // any press unchooses — the press on a handle chooses again right after (the screens' handlers run after this one)
+  window.addEventListener('pointerdown',()=>{ amFrameUnchoose(); },true);
+  window.addEventListener('keydown',e=>{
+    if(!amFrameSel) return;
+    // Esc lets the chosen handle go, and goes on to do what it did before (457/468: it closes the map's frame; it takes a crop's
+    // handles away) — the window's own Esc waits for a second press (win.js reads amFrameSel before this runs)
+    if((e.key||'')==='Escape'){ amFrameUnchoose(); return; }
+    const s=amFrameKey(e); if(!s) return;
+    const R=amFrameRegs[amFrameSel.reg], B=R&&R.box();
+    if(!B){ amFrameUnchoose(); return; }
+    e.preventDefault(); e.stopImmediatePropagation();
+    const k=amFrameSel.k; let moved=false;
+    R.apply(box=>{ moved=amFrameNudge(k,box,R.camera?R.camera():camera,s,R.minH||0); return moved; });
+    amFrameLight(amFrameSel?amFrameSel.reg:''); },true); }
 var amCrops=[], amCropAlt=null, amCropRev=0, amCropPrepd=null, amCropMaskC=null, amCropBad=[], amCropBadK=0;
 // the screen's own origin in the model's coordinates: a screen that draws the model centred keeps its crops (and its
 // strokes) in its own coordinates, and the list goes out and comes in in the model's
@@ -978,7 +1063,15 @@ function amCropFrameShow(){
   const size=amCropSize();
   const F=amFrameGroup(box,size,[0,1,2],AM_CROP_LOOK);
   F.group.traverse(o=>{ o.userData=Object.assign(o.userData||{},{amCropFree:true}); if(o.material&&o.material.userData) o.material.userData.amCropFree=true; });
-  scene.add(F.group); amCropFr={group:F.group, handles:F.handles, box:box, size:size, K:K}; }
+  scene.add(F.group); amCropFr={group:F.group, handles:F.handles, box:box, size:size, K:K};
+  if(typeof amFrameReg==='function'){ amCropRegOnce(); amFrameLight('crop'); } }
+// 739 (5ה): Shift+arrow on the chosen handle — one step is a drag that begins and ends at once
+function amCropRegOnce(){ if(amFrameRegs.crop) return;
+  amFrameReg('crop',{box:()=>amCropFr?amCropFr.box:null, handles:()=>amCropFr?amCropFr.handles:[], minH:0,
+    apply:fn=>{ const F=amCropFr; if(!F||!fn(F.box)) return; const K=F.K;
+      K.c=[F.box.c.x,F.box.c.y,F.box.c.z]; K.h=[F.box.h.x,F.box.h.y,F.box.h.z]; K.q=[F.box.q.x,F.box.q.y,F.box.q.z,F.box.q.w];
+      amCropMaskC=null; amCropRev++; amCropPrepd=null; amCropPack(); amCropFrameShow(); if(typeof amCropAfter==='function') amCropAfter();
+      amCropChanged(); if(typeof invalidate==='function') invalidate(); }}); }
 // the handles' size: a part of what the view holds (the screen says how far its eye is — amCropDist)
 function amCropSize(){ let s=Math.max(1e-3,((typeof amCropDist==='function')?amCropDist():1)*0.4);
   // a finger: the spike (0.085 of the size) at least 44 pixels where the box is — the screen says how long a pixel is there
@@ -991,6 +1084,7 @@ function amCropPress(ray){
   if(!amCropFr) return false;
   const h=amFrameHit(ray,amCropFr.handles); if(!h) return false;
   amCropDrag=amFrameStart(h,ray,camera,amCropFr.box,scene,amCropFr.size,AM_CROP_LOOK);
+  if(typeof amFrameChoose==='function') amFrameChoose('crop',h);   // 739 (5ה): the handle pressed is the chosen one
   if(amCropDrag.ring){ amCropDrag.ring.userData.amCropFree=true; amCropDrag.ring.material.userData.amCropFree=true; }
   return true; }
 function amCropMove(ray){
@@ -5878,6 +5972,7 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
     if(dragging==='pinch'){ if(touchList().length>=2)startPinch(); else {pinch=null;dragging=null;} return; }
     if(dragging==='grab')amGrabEnd();
     if(dragging==='crop'&&typeof amCropLift==='function')amCropLift();   // 721
+    if(dragging==='win'&&typeof amWinLift==='function')amWinLift();      // 732 א
     if(dragging==='wallshape')wallEnd();
     if(dragging==='volpaint')volCommit();
     if(dragging==='smpaint')smStrokeEnd();
