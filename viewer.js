@@ -6000,6 +6000,9 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
     // 721: a handle of the chosen display crop takes the press — a finger or the pencil — before every tool
     if(amCropFr&&amCropPress(amCropRayAt(e))){dragging='crop';amCropFingerSet(e.pointerType!=='mouse');return;}
     amCropFingerSet(e.pointerType!=='mouse');   // the handles as they were took the press; a finger's size follows
+    // 814 (799 (2)): a mouse's right or middle button moves the view — never the tool (it marked, as the left one did);
+    // a short right click moves nothing and does nothing. The other 3D screens did so already
+    if(e.pointerType==='mouse'&&(e.button===1||e.button===2)){dragging='pan';return;}
     // a finger ALWAYS navigates — marking/erasing/growing is pencil-only
     // (user decision 08/08/2026; also the original editor's behaviour)
     // 258: a finger rotates, and a finger that STAYS on a point for a moment grabs it
@@ -6052,6 +6055,7 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
     if(amHold&&Math.hypot(e.clientX-amHold.x,e.clientY-amHold.y)>AM_HOLD_SLOP) amHoldClear();
     const dx=e.clientX-last[0],dy=e.clientY-last[1];last=[e.clientX,e.clientY];
     if(dragging==='rot'){amTurn(-dx*0.006,-dy*0.006);}
+    else if(dragging==='pan'){amPan(dx,dy);}          // 814
     else if(dragging==='line'){ if(e.getCoalescedEvents){for(const ce of e.getCoalescedEvents())lineAt(ce);} else lineAt(e); }   // 548: as the measurement screen
     else if(dragging==='lerase'){lineEraseAt(e);}
     else if(dragging==='xerase'){eraseXAt(e);}
@@ -8039,6 +8043,7 @@ const amPal=(function(){
   /* exposed for the sheet-import path and the smoke harness — not a public API */
   window.__am={N,FO,types,lenTypes,lines,roi,prob,area,getSheet,applySheet,paintAt,growAt,
     autoComplete,beginH,commitH,undo,redo,setMode:setMode,isRepair,isType,fit,
-    mkType,mkLenType,activateT,activateL};
+    mkType,mkLenType,activateT,activateL,
+    cam:()=>({p:[camera.position.x,camera.position.y,camera.position.z], t:[target.x,target.y,target.z]})};   // 814: the QA reads the view
 }
 
