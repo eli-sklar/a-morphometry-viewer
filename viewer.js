@@ -900,6 +900,7 @@ function amCropsSet(list){
     while(seen.has(c.id)) c.id='k'+(+c.id.slice(1)+1); seen.add(c.id); amCrops.push(c); });
   if(typeof amCropSel!=='undefined'){ amCropSel=-1; if(typeof amCropFrameShow==='function') amCropFrameShow(); }
   amCropTouch();
+  if(typeof amCropHistBase==='function') amCropHistBase();   // 812: the list read is where the history of the hand begins
   if(amCropBad.length||amCropBadK) setTimeout(amCropTellBad,0); }   // once the whole sheet is in — the strokes' rows are read beside this list
 // what could not be read is said: which crops and why, and how many strokes lost their cut and what that means
 function amCropTellBad(){ if(!amCropBad.length&&!amCropBadK) return;
@@ -1046,7 +1047,16 @@ function amCropChips(){
       c.onclick=()=>amCropPick(i===amCropSel?-1:i); }
     box.appendChild(c); }); }
 // a change by the hand: the list is new for every reader, and is kept with the work
-function amCropChanged(){ amCropTouch(); if(typeof amCropKeep==='function'){ clearTimeout(amCropSaveT); amCropSaveT=setTimeout(amCropKeep,400); } }
+function amCropChanged(){ amCropTouch(); if(typeof amCropKeep==='function'){ clearTimeout(amCropSaveT); amCropSaveT=setTimeout(amCropKeep,400); }
+  if(typeof amHistHook==='function'&&amHistHook){ clearTimeout(amCropHistT); amCropHistT=setTimeout(amCropHistCommit,600); } }   // 812
+// 812 (799 (1), מ3): a change of the crops by the hand is a step — the list before and after, once it rests (a drag is one step)
+var amCropHist0=null, amCropHistT=0;
+function amCropHistBase(){ clearTimeout(amCropHistT); amCropHistT=0; amCropHist0=JSON.stringify(amCrops); }
+function amCropHistCommit(){ clearTimeout(amCropHistT); amCropHistT=0; const cur=JSON.stringify(amCrops);
+  if(amCropHist0!==null&&cur!==amCropHist0&&typeof amHistHook==='function'&&amHistHook) amHistHook(['KL',{from:amCropHist0,to:cur}]);
+  amCropHist0=cur; }
+function amCropListSet(json){ amCrops.length=0; for(const K of JSON.parse(json)) amCrops.push(K);
+  amCropSel=-1; amCropDrag=null; amCropFrameShow(); amCropChanged(); amCropHistBase(); }
 // a new crop: a box around the middle of the view, hiding its inside, chosen (its handles shown)
 function amCropAdd(c,half){
   let n=1; while(amCrops.some(K=>K.id==='k'+n)) n++;
@@ -1058,12 +1068,12 @@ function amCropClose(i){ if(!amCrops[i]) return; amCrops.splice(i,1);
 // 811 (D1): the hand's close — a step of the history (amHistHook), and the hint line says Ctrl+Z brings it back
 function amCropCloseH(i){ const K=amCrops[i]; if(!K) return;
   const rec={i:i, K:JSON.parse(JSON.stringify(K))};
-  amCropClose(i);
+  amCropClose(i); amCropHistBase();                 // 812: the close is its own step, not a change of the list
   if(typeof amHistHook==='function'){ amHistHook(['K-',rec]); amHintSay('הקיצוץ "'+(K.name||'')+'" נסגר — Ctrl+Z מחזיר'); } }
 function amCropRestore(rec){ if(amCrops.some(K=>K.id===rec.K.id)) return;
   amCrops.splice(Math.min(rec.i,amCrops.length),0,JSON.parse(JSON.stringify(rec.K)));
-  amCropFrameShow(); amCropChips(); amCropChanged(); }
-function amCropCloseId(id){ const j=amCrops.findIndex(K=>K.id===id); if(j>=0) amCropClose(j); }
+  amCropFrameShow(); amCropChips(); amCropChanged(); amCropHistBase(); }
+function amCropCloseId(id){ const j=amCrops.findIndex(K=>K.id===id); if(j>=0){ amCropClose(j); amCropHistBase(); } }
 // the hint line at the bottom (the measurement screen's) for a moment; a screen without one — nothing
 var amHintT=0, amHintKeep=null;
 function amHintSay(t,ms){ const h=document.getElementById('hint'); if(!h) return;
@@ -3949,6 +3959,20 @@ mat.onBeforeCompile=sh=>{
      526 (13/10): in the core — the iPad's keyboard called these two, and only the measurement screen had them */
   function rulUndoPoint(){
     if(!rulPts.length) return false;
+    // 812: the last point of the OPEN chain — out of the drawing and of the chain, no step (the chain is one when it ends),
+    // kept for Ctrl+Y; a point from before the chain goes as it did (a step, RD)
+    if(rulLast!==null&&amRulChain.pts.length){
+      const q=amRulChain.pts[amRulChain.pts.length-1][1];
+      if(q.id===rulLast){
+        const gone={pts:[],segs:[]}; let back=null;
+        for(let k=0;k<rulPts.length;k++) if(rulPts[k]===q) gone.pts.push([k,q]);
+        for(let k=0;k<rulSegs.length;k++){ const g=rulSegs[k]; if(g.a===q.id||g.b===q.id){ gone.segs.push([k,g]); back=(g.a===q.id)?g.b:g.a; } }
+        amRulOut(gone);
+        amRulChain.pts.pop(); amRulChain.segs=amRulChain.segs.filter(x=>rulSegs.indexOf(x[1])>=0);
+        amPtRedo.push({k:'rul', q:q, segs:gone.segs.map(x=>x[1]), back:back});
+        rulLast=(back!==null&&rulPtById(back))?back:null;
+        if(typeof updateHB==='function') updateHB();
+        return true; } }
     const tid=(activeR>=0&&rulTypes[activeR])?rulTypes[activeR].id:null;
     let last=null;
     for(const q of rulPts) if((!tid||q.t===tid)&&(last===null||q.id>last.id)) last=q;
@@ -3978,9 +4002,11 @@ mat.onBeforeCompile=sh=>{
   function rulAt(e){
     if(activeR<0) return;
     const tid=rulTypes[activeR].id;
+    if(rulLast===null) amRulCommit();            // 812: a chain begins — the one before (ended some other way) is a step
+    amPtRedo.length=0;
     const hitPt=rulPointAt(e);
     if(hitPt){                                   // continue from a point already placed
-      if(rulLast!==null && rulLast!==hitPt.id) rulSegs.push({t:tid,a:rulLast,b:hitPt.id});
+      if(rulLast!==null && rulLast!==hitPt.id){ const g={t:tid,a:rulLast,b:hitPt.id}; rulSegs.push(g); amRulChain.segs.push([rulSegs.length-1,g]); }
       rulLast=hitPt.id; rulRebuild(); return;
     }
     const r=el.getBoundingClientRect();
@@ -3990,11 +4016,11 @@ mat.onBeforeCompile=sh=>{
     const hit=ray.intersectObject(mesh,false);
     if(!hit.length){ rulEnd(); return; }         // a click in the air closes the chain
     const q={id:++rpSeq,t:tid,x:hit[0].point.x,y:hit[0].point.y,z:hit[0].point.z};
-    rulPts.push(q);
-    if(rulLast!==null) rulSegs.push({t:tid,a:rulLast,b:q.id});
+    rulPts.push(q); amRulChain.pts.push([rulPts.length-1,q]);
+    if(rulLast!==null){ const g={t:tid,a:rulLast,b:q.id}; rulSegs.push(g); amRulChain.segs.push([rulSegs.length-1,g]); }
     rulLast=q.id; rulRebuild();
   }
-  function rulEnd(){ if(rulLast!==null){ rulLast=null; invalidate(); } }
+  function rulEnd(){ if(rulLast!==null){ rulLast=null; invalidate(); } amRulCommit(); amPtRedo.length=0; }
   function rulAsk(run,onRun,onPoint){
     const wrap=document.createElement('div');
     wrap.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:80;'
@@ -5257,28 +5283,57 @@ float amStippleA(float a, float lvl){
     if(!k) return;
     if(k.close){                                 // back on the first point: close it
       const P={id:++pSeq,at:(types[activeT]||types[0]).id,pts:curPoly.pts.slice(),area:0};
-      polyRecompute(P); polys.push(P); curPoly=null; polyRebuild(); markDirty(); return;
+      polyRecompute(P); polys.push(P); curPoly=null; polyRebuild(); markDirty();
+      if(typeof amHistHook==='function'&&amHistHook) amHistHook(['PA',{i:polys.length-1,ring:P}]);   // 812: the closed polygon — a step
+      amPtRedo.length=0; return;
     }
     if(!curPoly) curPoly={at:(types[activeT]||types[0]).id,pts:[],area:0};
-    curPoly.pts.push(k.p);
+    curPoly.pts.push(k.p); amPtRedo.length=0;   // 812: a new point — what Ctrl+Z took back is not given again
     polyRebuild();
     if(typeof updateHB==='function') updateHB();   // 527: ↶ is live while a polygon is open — it takes back its last point
   }
-  function polyCancel(){ if(curPoly){ curPoly=null; polyRebuild(); if(typeof updateHB==='function') updateHB(); } }
+  function polyCancel(){ amPtRedo.length=0; if(curPoly){ curPoly=null; polyRebuild(); if(typeof updateHB==='function') updateHB(); } }
   /* 726 (Eli, 18/11): Ctrl+Z, and what a HELD Ctrl+Z does. A press takes back the last point of an open shape (256), or,
      with none open, a step of the history. The keyboard's repeats go on undoing — but a hold that BEGAN inside an open
      shape belongs to the shape: when its points are gone the hold does nothing more, and does not go on into the
      general history (one would undo whole earlier acts without meaning to). Released and pressed again, it goes on. */
   var amUndoHold=null;
+  // 812 (799 (1)): a point taken back in an open shape, for Ctrl+Y; a new point, a close or a cancel empties it
+  var amPtRedo=[];
+  // the ruler chain open now — its points and segments ([index, object]); one step when it ends (amRulCommit)
+  var amRulChain={pts:[],segs:[]};
+  function amRulCommit(){
+    const P=amRulChain.pts.filter(x=>rulPts.indexOf(x[1])>=0), S=amRulChain.segs.filter(x=>rulSegs.indexOf(x[1])>=0);
+    amRulChain={pts:[],segs:[]};
+    if((P.length||S.length)&&typeof amHistHook==='function'&&amHistHook) amHistHook(['RA',{pts:P,segs:S}]); }
+  // what is pending becomes a step before the history moves: the ruler chain, a window's or a crop's change
+  function amHistFlush(){ if(rulLast===null) amRulCommit();
+    if(typeof amWinHistCommit==='function') amWinHistCommit();
+    if(typeof amCropHistCommit==='function') amCropHistCommit(); }
+  // Ctrl+Y / Ctrl+Shift+Z / ↷: in an open shape the point Ctrl+Z took, else a step of the history
+  function amRedoKey(){
+    const r=amPtRedo.length?amPtRedo[amPtRedo.length-1]:null;   // only what the last Ctrl+Z took (a new act empties it)
+    if(r&&r.k==='poly'&&activeKind==='area'){ amPtRedo.pop();
+      if(!curPoly) curPoly={at:r.at,pts:[],area:0};
+      curPoly.pts.push(r.p); polyRebuild(); if(typeof updateHB==='function') updateHB(); return; }
+    if(r&&r.k==='rul'&&activeKind==='rul'){ amPtRedo.pop();
+      rulPts.push(r.q); amRulChain.pts.push([rulPts.length-1,r.q]);
+      for(const g of r.segs){ rulSegs.push(g); amRulChain.segs.push([rulSegs.length-1,g]); }
+      rulLast=r.q.id; rulRebuild(); if(typeof updateHB==='function') updateHB(); return; }
+    redo(); }
+  // Backspace: in an open shape its last point; outside one — nothing here (-> false: the key is free)
+  function amBackspaceKey(){
+    if((activeKind==='rul'&&rulLast!==null)||(activeKind==='area'&&curPoly)){ amUndoKey(false); return true; }
+    return false; }
   function amUndoKey(rep){
     const pt=()=>!!((activeKind==='rul'&&rulLast!==null&&rulUndoPoint())||(activeKind==='area'&&curPoly&&polyUndoPoint()));
-    if(!rep){ amUndoHold=pt()?'shape':'hist'; if(amUndoHold==='hist') undo(); return; }
+    if(!rep){ amUndoHold=pt()?'shape':'hist'; if(amUndoHold==='hist'){ amPtRedo.length=0; undo(); } return; }   // 812: out of the shape
     if(amUndoHold==='shape'){ pt(); return; }
-    if(!pt()) undo();
+    if(!pt()){ amPtRedo.length=0; undo(); }
   }
   function polyUndoPoint(){
     if(!curPoly||!curPoly.pts.length) return false;
-    curPoly.pts.pop();
+    amPtRedo.push({k:'poly', at:curPoly.at, p:curPoly.pts.pop()});   // 812: Ctrl+Y gives it again
     if(!curPoly.pts.length) curPoly=null;
     polyRebuild(); markDirty(); if(typeof updateHB==='function') updateHB();
     return true;
@@ -5675,6 +5730,9 @@ float amStippleA(float a, float lvl){
       else if(d[0]==='W+'){inv.push(['W-',d[1]]); if(typeof amWinDeleteId==='function') amWinDeleteId(d[1].W.id);}
       else if(d[0]==='K-'){inv.push(['K+',d[1]]); amCropRestore(d[1]);}
       else if(d[0]==='K+'){inv.push(['K-',d[1]]); amCropCloseId(d[1].K.id);}
+      // 812 (מ3): a change of the windows' or the crops' list — back to the list before it (forward: the one after)
+      else if(d[0]==='WL'){inv.push(['WL',{from:d[1].to,to:d[1].from}]); if(typeof amWinListSet==='function') amWinListSet(d[1].from);}
+      else if(d[0]==='KL'){inv.push(['KL',{from:d[1].to,to:d[1].from}]); amCropListSet(d[1].from);}
       else {const ti=d[0],f=d[1],o=d[2];inv.push([ti,f,types[ti].manual[f]]);types[ti].manual[f]=o;amSUpd(ti,f);recolorFace(f);}}
     // 695 · 710ג: the line, once, with every mark and every act of the step in its place
     for(const [T,g] of G){ if(types.indexOf(T)<0) continue; const pb=[], pf=[]; let rmax=0;
@@ -5685,8 +5743,8 @@ float amStippleA(float a, float lvl){
       if(pf.length) amMarkLocal(T,pf,0,true); }
     if(G.size) amMarkDraw();
     inv.reverse(); colAttr.needsUpdate=true;flatAttr.needsUpdate=true;desAttr.needsUpdate=true;updateArea();return inv;}
-  const undo=()=>{if(undoStack.length&&!(typeof amCutJob!=='undefined'&&amCutJob)){redoStack.push(applyDiff(undoStack.pop()));updateHB();}};
-  const redo=()=>{if(redoStack.length&&!(typeof amCutJob!=='undefined'&&amCutJob)){undoStack.push(applyDiff(redoStack.pop()));updateHB();}};
+  const undo=()=>{if(typeof amHistFlush==='function')amHistFlush();if(undoStack.length&&!(typeof amCutJob!=='undefined'&&amCutJob)){redoStack.push(applyDiff(undoStack.pop()));updateHB();}};
+  const redo=()=>{if(typeof amHistFlush==='function')amHistFlush();if(redoStack.length&&!(typeof amCutJob!=='undefined'&&amCutJob)){undoStack.push(applyDiff(redoStack.pop()));updateHB();}};
   amHistHook=e=>{undoStack.push([e]);redoStack.length=0;updateHB();};   // 811 (D1): a crop the hand closed — a step
   function updateHB(){
     // 527: an open polygon is something to take back too — its last point (256), so ↶ is not dimmed while it is open
@@ -7074,11 +7132,13 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
   // proposed and dropped in the same breath — two fingers are already the pinch.
   // 527 (13/10: no way out of an open polygon on the iPad): ↶ takes back an open shape's last point first, as Ctrl+Z does
   // (256) — the polygon's last point gone, the polygon is gone; then the history
-  $('undo').onclick=()=>{
-    if(activeKind==='rul'&&rulLast!==null&&rulUndoPoint()) return;
-    if(activeKind==='area'&&curPoly&&polyUndoPoint()) return;
-    undo(); };
-  $('redo').onclick=()=>{redo();};
+  $('undo').onclick=()=>{ amUndoKey(false); };   // 812 (799 (1)): ↶ is Ctrl+Z — a point of an open shape first
+  $('redo').onclick=()=>{ amRedoKey(); };        // ↷ — the point Ctrl+Z took, else a step
+  addEventListener('keydown',ev=>{               // 812: Backspace takes back a point of an open shape
+    if((ev.key||'')!=='Backspace'||ev.ctrlKey||ev.altKey||ev.metaKey) return;
+    const t=ev.target, n=(t&&t.tagName||'').toUpperCase();
+    if(n==='INPUT'||n==='TEXTAREA'||n==='SELECT'||(t&&t.isContentEditable)) return;
+    if(amBackspaceKey()) ev.preventDefault(); });
   addEventListener('keydown',ev=>{
     if(!(ev.ctrlKey||ev.metaKey)) return;
     const t=ev.target, n=(t&&t.tagName||'').toUpperCase();
@@ -7091,7 +7151,7 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
     // 256: while a shape is open, Ctrl+Z takes back the last POINT and nothing else
     // 726: and a HELD Ctrl+Z that began inside an open shape stops with the shape (amUndoKey)
     if(z&&!ev.shiftKey){ev.preventDefault();amUndoKey(!!ev.repeat);}
-    else if(y||(z&&ev.shiftKey)){ev.preventDefault();redo();}
+    else if(y||(z&&ev.shiftKey)){ev.preventDefault();amRedoKey();}
   });
   $('auto').onclick=autoComplete;
   /* WHAT THE SLIDER MEANS NOW, in words (301). It has changed meaning with the layer
