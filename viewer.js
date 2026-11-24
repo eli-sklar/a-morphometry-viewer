@@ -7607,14 +7607,32 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
     const r=Math.max(0.05,0.5*Math.hypot(hi[0]-lo[0],hi[1]-lo[1],hi[2]-lo[2]));
     target.set((lo[0]+hi[0])/2,(lo[1]+hi[1])/2,(lo[2]+hi[2])/2); dist=r*2.4; apply();
     if(amFindBox){ scene.remove(amFindBox); amFindBox=null; } clearTimeout(amFindT);
+    // 815ב (Eli: "כמו האתר של עדה (עם גל ההלם)"): where Ada's "אתר" is on the screen, it says where — her ripples from the
+    // marking's rim, the same function (no copy); the box stays only where it is not (the iPad, until 1.8.2)
+    if(typeof amAdaLocate==='function'){ const F=amLayerFaces(kind,T,i,P);
+      if(F.length){ amAdaLocate({faces:F}); if(typeof invalidate==='function') invalidate(); return true; } }
     const box=new THREE.Box3(new THREE.Vector3(lo[0],lo[1],lo[2]),new THREE.Vector3(hi[0],hi[1],hi[2])).expandByScalar(r*0.04);
     amFindBox=new THREE.Box3Helper(box,new THREE.Color(T.hex||'#ffffff')); amFindBox.material.depthTest=false; amFindBox.renderOrder=999;
     scene.add(amFindBox);
     amFindT=setTimeout(()=>{ if(amFindBox){ scene.remove(amFindBox); amFindBox=null; } if(typeof invalidate==='function') invalidate(); },1600);
     if(typeof invalidate==='function') invalidate(); if(window.amInvalidate) window.amInvalidate(1700);
     return true; }
+  // 815ב: the sub-faces Ada's ripples start from — an area layer's own (and round its rings' corners); a layer of points
+  // (counter, tape, ruler, tag) — the sub-faces whose centre is within AM_FIND_SEED_M of a point. A visual seed, nothing kept
+  const AM_FIND_SEED_M=0.05;
+  function amLayerFaces(kind,T,i,P){ const F=[], n=(typeof N==='number')?N:0;
+    if(kind==='area'){ for(let f=0;f<n;f++) if(isType(i,f)) F.push(f); if(F.length) return F; }
+    if(typeof cen==='undefined'||!n) return F;
+    const r=AM_FIND_SEED_M, r2=r*r, key=(x,y,z)=>Math.floor(x/r)+','+Math.floor(y/r)+','+Math.floor(z/r), G=new Map();
+    for(const p of P){ const k=key(p[0],p[1],p[2]); if(!G.has(k)) G.set(k,[]); G.get(k).push(p); }
+    for(let f=0;f<n;f++){ const x=cen[f*3], y=cen[f*3+1], z=cen[f*3+2], cx=Math.floor(x/r), cy=Math.floor(y/r), cz=Math.floor(z/r); let hit=false;
+      for(let a=-1;a<=1&&!hit;a++) for(let b=-1;b<=1&&!hit;b++) for(let c=-1;c<=1&&!hit;c++){ const L=G.get((cx+a)+','+(cy+b)+','+(cz+c)); if(!L) continue;
+        for(const p of L){ const dx=p[0]-x, dy=p[1]-y, dz=p[2]-z; if(dx*dx+dy*dy+dz*dz<=r2){ hit=true; break; } } }
+      if(hit) F.push(f); }
+    return F; }
   function amFindBtn(kind,T,i){ const b=document.createElement('i'); b.className='find'; b.textContent='⌖';
-    b.title='אתר: מקרב את המבט לכל הסימון של השכבה, ומדגיש אותו לרגע';
+    b.title=(typeof amAdaLocate==='function')?'אתר: מקרב את המבט לכל הסימון של השכבה, ושולח ממנו גל של אדוות כמו "אתר" של עדה'
+      :'אתר: מקרב את המבט לכל הסימון של השכבה, ומדגיש אותו לרגע';   // 815ב: the iPad — the box until 1.8.2
     b.onclick=e=>{ e.stopPropagation(); amLayerFind(kind,T,i); }; return b; }
 /*AM_PAL400_START*/
 // 400 (Eli, 01/10): one colour board wherever a colour is chosen. The six palettes Eli sent,
