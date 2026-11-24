@@ -1048,13 +1048,16 @@ function amCropChips(){
     box.appendChild(c); }); }
 // a change by the hand: the list is new for every reader, and is kept with the work
 function amCropChanged(){ amCropTouch(); if(typeof amCropKeep==='function'){ clearTimeout(amCropSaveT); amCropSaveT=setTimeout(amCropKeep,400); }
-  if(typeof amHistHook==='function'&&amHistHook){ clearTimeout(amCropHistT); amCropHistT=setTimeout(amCropHistCommit,600); } }   // 812
+  if(typeof amHistHook==='function'&&amHistHook){ if(!amCropHistT) amCropHistAt=(typeof undoStack!=='undefined')?undoStack.length:-1;   // 812ב: where it happened
+    clearTimeout(amCropHistT); amCropHistT=setTimeout(amCropHistCommit,600); } }   // 812
 // 812 (799 (1), מ3): a change of the crops by the hand is a step — the list before and after, once it rests (a drag is one step)
-var amCropHist0=null, amCropHistT=0;
-function amCropHistBase(){ clearTimeout(amCropHistT); amCropHistT=0; amCropHist0=JSON.stringify(amCrops); }
-function amCropHistCommit(){ clearTimeout(amCropHistT); amCropHistT=0; const cur=JSON.stringify(amCrops);
-  if(amCropHist0!==null&&cur!==amCropHist0&&typeof amHistHook==='function'&&amHistHook) amHistHook(['KL',{from:amCropHist0,to:cur}]);
-  amCropHist0=cur; }
+var amCropHist0=null, amCropHistT=0, amCropHistAt=-1;
+function amCropHistBase(){ clearTimeout(amCropHistT); amCropHistT=0; amCropHistAt=-1; amCropHist0=JSON.stringify(amCrops); }
+// 812ב: only a change of the hand that waits becomes a step (one not made by the hand — a sheet read — is the new baseline),
+// and it goes where it happened in the history, under a stroke made within the 600 ms
+function amCropHistCommit(){ const was=!!amCropHistT; clearTimeout(amCropHistT); amCropHistT=0; const cur=JSON.stringify(amCrops);
+  if(was&&amCropHist0!==null&&cur!==amCropHist0&&typeof amHistHook==='function'&&amHistHook) amHistHook(['KL',{from:amCropHist0,to:cur}],amCropHistAt);
+  amCropHist0=cur; amCropHistAt=-1; }
 function amCropListSet(json){ amCrops.length=0; for(const K of JSON.parse(json)) amCrops.push(K);
   amCropSel=-1; amCropDrag=null; amCropFrameShow(); amCropChanged(); amCropHistBase(); }
 // a new crop: a box around the middle of the view, hiding its inside, chosen (its handles shown)
@@ -5745,7 +5748,7 @@ float amStippleA(float a, float lvl){
     inv.reverse(); colAttr.needsUpdate=true;flatAttr.needsUpdate=true;desAttr.needsUpdate=true;updateArea();return inv;}
   const undo=()=>{if(typeof amHistFlush==='function')amHistFlush();if(undoStack.length&&!(typeof amCutJob!=='undefined'&&amCutJob)){redoStack.push(applyDiff(undoStack.pop()));updateHB();}};
   const redo=()=>{if(typeof amHistFlush==='function')amHistFlush();if(redoStack.length&&!(typeof amCutJob!=='undefined'&&amCutJob)){undoStack.push(applyDiff(redoStack.pop()));updateHB();}};
-  amHistHook=e=>{undoStack.push([e]);redoStack.length=0;updateHB();};   // 811 (D1): a crop the hand closed — a step
+  amHistHook=(e,at)=>{ if(at>=0&&at<undoStack.length) undoStack.splice(at,0,[e]); else undoStack.push([e]); redoStack.length=0; updateHB(); };   // 811 (D1): a crop the hand closed — a step
   function updateHB(){
     // 527: an open polygon is something to take back too — its last point (256), so ↶ is not dimmed while it is open
     const open=(typeof curPoly!=='undefined'&&!!curPoly&&curPoly.pts.length>0);
@@ -7489,6 +7492,7 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
       // 10: no measurement-mode menu on the layer — a layer holds both, and the side bar
       // picks the tool (the menu and its lock were 256's "the two cannot be mixed")
       if(T.hid) c.style.opacity='0.45';
+      c.appendChild(amFindBtn('area',T,i));   // 815
       c.appendChild(amEye(!T.hid,()=>{T.hid=!T.hid;amAreaVis(i);buildChips();markUnexported(true);}));   // 547: the layer alone
       c.appendChild(amDelX('area',i));
       c.onclick=()=>{activateT(i);if(mode==='nav')setMode('add');};
@@ -7503,6 +7507,7 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
       const b=document.createElement('b');b.id='cA_'+T.id;b.textContent='0';c.appendChild(b);
       const u=document.createElement('span');u.className='u';u.textContent='יח׳';c.appendChild(u);
       if(T.hid) c.style.opacity='0.45';
+      c.appendChild(amFindBtn('cnt',T,i));
       c.appendChild(amEye(!T.hid,()=>{T.hid=!T.hid;amShowCnts();buildChips();markUnexported(true);}));
       c.appendChild(amDelX('cnt',i));
       c.onclick=()=>activateC(i);
@@ -7517,6 +7522,7 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
       const b=document.createElement('b');b.id='lA_'+T.id;b.textContent='0.00';c.appendChild(b);
       const u=document.createElement('span');u.className='u';u.textContent='מ״א';c.appendChild(u);
       if(T.hid) c.style.opacity='0.45';
+      c.appendChild(amFindBtn('len',T,i));
       c.appendChild(amEye(!T.hid,()=>{T.hid=!T.hid;amShowLines();buildChips();markUnexported(true);}));
       c.appendChild(amDelX('len',i));
       c.onclick=()=>activateL(i);
@@ -7538,6 +7544,7 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
         b.textContent=tot.toFixed(2); c.appendChild(b);
         const u=document.createElement('span');u.className='u';u.textContent='מ׳';c.appendChild(u);
         if(T.hid) c.style.opacity='0.45';
+        c.appendChild(amFindBtn('rul',T,i));
         c.appendChild(amEye(!T.hid,()=>{T.hid=!T.hid;rulRebuild();buildChips();markUnexported(true);}));
         c.appendChild(amDelX('rul',i));
         c.onclick=()=>activateR(i);
@@ -7557,6 +7564,7 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
         const b=document.createElement('b');b.textContent=String(tags.filter(g=>g.t===T.id).length);c.appendChild(b);
         const u=document.createElement('span');u.className='u';u.textContent='תגיות';c.appendChild(u);
         if(T.hid) c.style.opacity='0.45';
+        c.appendChild(amFindBtn('tag',T,i));
         c.appendChild(amEye(!T.hid,()=>{T.hid=!T.hid;tagRebuild();buildChips();markUnexported(true);}));
         c.appendChild(amDelX('tag',i));
         c.onclick=()=>activateG(i);
@@ -7566,6 +7574,34 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
     // (the measurement screen's; the iPad has no volume layers, and the catch swallows the missing names)
     try{ volLayerChips(); volSmWheel(); }catch(_){}
     updateArea();}
+  // 815 (799 (12), Eli 24/11: "להוסיף גם אתר על כל שכבות המדידה שלי"): ⌖ on a layer's chip — the view to all of that layer's
+  // marking (its middle; far enough to see it whole; the direction of the view kept) and a box round it for a moment
+  function amLayerPts(kind,T,i){ const P=[];
+    if(kind==='area'){ const A=mesh.geometry.attributes.position.array, n=Math.floor(A.length/9);
+      for(let f=0;f<n;f++) if(isType(i,f)){ const o=f*9; P.push([(A[o]+A[o+3]+A[o+6])/3,(A[o+1]+A[o+4]+A[o+7])/3,(A[o+2]+A[o+5]+A[o+8])/3]); }
+      if(typeof polys!=='undefined') for(const Q of polys) if(Q.at===T.id) for(const q of Q.pts) P.push(q); }
+    else if(kind==='cnt'){ for(const m of xmarks) if(m.t===T.id) P.push(m.p); }
+    else if(kind==='len'){ for(const L of lines) if(L.t===T.id) for(let k=0;k+2<L.pts.length;k+=3) P.push([L.pts[k],L.pts[k+1],L.pts[k+2]]); }
+    else if(kind==='rul'){ for(const q of rulPts) if(q.t===T.id) P.push([q.x,q.y,q.z]); }
+    else if(kind==='tag'){ if(typeof tags!=='undefined') for(const g of tags) if(g.t===T.id) P.push(g.p); }
+    return P; }
+  var amFindBox=null, amFindT=0;
+  function amLayerFind(kind,T,i){ const P=amLayerPts(kind,T,i);
+    if(!P.length){ if(typeof amHintSay==='function') amHintSay('בשכבה "'+String(T.name||'')+'" אין עדיין סימון',3000); return false; }
+    const lo=[Infinity,Infinity,Infinity], hi=[-Infinity,-Infinity,-Infinity];
+    for(const p of P) for(let k=0;k<3;k++){ if(p[k]<lo[k]) lo[k]=p[k]; if(p[k]>hi[k]) hi[k]=p[k]; }
+    const r=Math.max(0.05,0.5*Math.hypot(hi[0]-lo[0],hi[1]-lo[1],hi[2]-lo[2]));
+    target.set((lo[0]+hi[0])/2,(lo[1]+hi[1])/2,(lo[2]+hi[2])/2); dist=r*2.4; apply();
+    if(amFindBox){ scene.remove(amFindBox); amFindBox=null; } clearTimeout(amFindT);
+    const box=new THREE.Box3(new THREE.Vector3(lo[0],lo[1],lo[2]),new THREE.Vector3(hi[0],hi[1],hi[2])).expandByScalar(r*0.04);
+    amFindBox=new THREE.Box3Helper(box,new THREE.Color(T.hex||'#ffffff')); amFindBox.material.depthTest=false; amFindBox.renderOrder=999;
+    scene.add(amFindBox);
+    amFindT=setTimeout(()=>{ if(amFindBox){ scene.remove(amFindBox); amFindBox=null; } if(typeof invalidate==='function') invalidate(); },1600);
+    if(typeof invalidate==='function') invalidate(); if(window.amInvalidate) window.amInvalidate(1700);
+    return true; }
+  function amFindBtn(kind,T,i){ const b=document.createElement('i'); b.className='find'; b.textContent='⌖';
+    b.title='אתר: מקרב את המבט לכל הסימון של השכבה, ומדגיש אותו לרגע';
+    b.onclick=e=>{ e.stopPropagation(); amLayerFind(kind,T,i); }; return b; }
 /*AM_PAL400_START*/
 // 400 (Eli, 01/10): one colour board wherever a colour is chosen. The six palettes Eli sent,
 // as a matrix: a row each (red, yellow, green, blue, violet, summer), dark on the right and
