@@ -822,6 +822,9 @@ function amFrameKeysOn(){ if(amFrameKeysWired||typeof window==='undefined') retu
     R.apply(box=>{ moved=amFrameNudge(k,box,R.camera?R.camera():camera,s,R.minH||0); return moved; });
     amFrameLight(amFrameSel?amFrameSel.reg:''); },true); }
 var amCrops=[], amCropAlt=null, amCropRev=0, amCropPrepd=null, amCropMaskC=null, amCropBad=[], amCropBadK=0;
+// 811 (D1): a screen that keeps a history (the measurement screen, the iPad) sets this beside its undo stack — a step in,
+// the redo emptied; null (training, the read-only viewer): what the hand deletes is not a step, as before
+var amHistHook=null;
 // the screen's own origin in the model's coordinates: a screen that draws the model centred keeps its crops (and its
 // strokes) in its own coordinates, and the list goes out and comes in in the model's
 var amCropOrg=[0,0,0];
@@ -1018,7 +1021,8 @@ function amCropRayOn(){
    a move to another tool takes them away; choosing a chip does not change the tool in the hand. Every screen edits
    (Eli, 17/11: the iPad and the delivered viewer too); `amCropEdit` false would leave a name and an eye only.
    A finger (a touch or a pen pressed last) gets handles of a finger's size: the spike at least 44 pixels long.
-   Not in the history: Ctrl+Z does not touch a crop. */
+   811 (D1): a crop the hand closes (✕, Delete) is a step of the history where the screen keeps one (amHistHook) —
+   Ctrl+Z brings it back in its place. */
 var amCropSel=-1, amCropFr=null, amCropDrag=null, amCropEdit=true, amCropSaveT=0, amCropFinger=false;
 const AM_CROP_LOOK={edge:0x2196F3, arc:0x90CAF9, spike:0x8a8272, rose:0x8a8272};
 function amCropChips(){
@@ -1038,7 +1042,7 @@ function amCropChips(){
     eye.title=K.off?'הקיצוץ כבוי: המודל מוצג שלם. לחיצה: להסתיר שוב':'הקיצוץ מסתיר. לחיצה: להציג את המודל שלם';
     eye.onclick=e=>{ e.stopPropagation(); K.off=!K.off; amCropChanged(); }; c.appendChild(eye);
     if(amCropEdit){ const x=document.createElement('i'); x.className='del'; x.textContent='✕'; x.title='סגירת הקיצוץ: המודל חוזר להיות שלם';
-      x.onclick=e=>{ e.stopPropagation(); amCropClose(i); }; c.appendChild(x);
+      x.onclick=e=>{ e.stopPropagation(); amCropCloseH(i); }; c.appendChild(x);
       c.onclick=()=>amCropPick(i===amCropSel?-1:i); }
     box.appendChild(c); }); }
 // a change by the hand: the list is new for every reader, and is kept with the work
@@ -1051,10 +1055,32 @@ function amCropAdd(c,half){
   amCropPick(amCrops.length-1); amCropChanged(); return amCrops[amCrops.length-1]; }
 function amCropClose(i){ if(!amCrops[i]) return; amCrops.splice(i,1);
   amCropSel=(amCropSel===i)?-1:(amCropSel>i?amCropSel-1:amCropSel); amCropFrameShow(); amCropChanged(); }
+// 811 (D1): the hand's close — a step of the history (amHistHook), and the hint line says Ctrl+Z brings it back
+function amCropCloseH(i){ const K=amCrops[i]; if(!K) return;
+  const rec={i:i, K:JSON.parse(JSON.stringify(K))};
+  amCropClose(i);
+  if(typeof amHistHook==='function'){ amHistHook(['K-',rec]); amHintSay('הקיצוץ "'+(K.name||'')+'" נסגר — Ctrl+Z מחזיר'); } }
+function amCropRestore(rec){ if(amCrops.some(K=>K.id===rec.K.id)) return;
+  amCrops.splice(Math.min(rec.i,amCrops.length),0,JSON.parse(JSON.stringify(rec.K)));
+  amCropFrameShow(); amCropChips(); amCropChanged(); }
+function amCropCloseId(id){ const j=amCrops.findIndex(K=>K.id===id); if(j>=0) amCropClose(j); }
+// the hint line at the bottom (the measurement screen's) for a moment; a screen without one — nothing
+var amHintT=0, amHintKeep=null;
+function amHintSay(t,ms){ const h=document.getElementById('hint'); if(!h) return;
+  if(amHintKeep===null) amHintKeep=h.textContent;
+  h.textContent=t; clearTimeout(amHintT);
+  amHintT=setTimeout(()=>{ if(amHintKeep!==null) h.textContent=amHintKeep; amHintKeep=null; },ms||6000); }
+// Delete on what is chosen: a window (win.js) or a crop — the one chosen last. -> false: nothing chosen, the key is free
+var amSelLast='';
+function amDeleteChosen(){
+  const w=(typeof amWinSel!=='undefined'&&amWinSel>=0), k=amCropSel>=0;
+  if(w&&(!k||amSelLast!=='crop')&&typeof amWinDeleteH==='function'){ amWinDeleteH(amWinSel); return true; }
+  if(k){ amCropCloseH(amCropSel); return true; }
+  return false; }
 // the chip chosen (-1: none): its handles shown, the others' gone
 // the tool in the hand is not changed (Eli, 17/11): a press on a handle takes the handle, a press that misses marks as always
 function amCropPick(i){ const on=(i>=0&&!!amCrops[i]);
-  amCropSel=on?i:-1; amCropDrag=null; amCropFrameShow(); amCropChips(); if(typeof invalidate==='function') invalidate(); }
+  amCropSel=on?i:-1; if(on) amSelLast='crop'; amCropDrag=null; amCropFrameShow(); amCropChips(); if(typeof invalidate==='function') invalidate(); }
 function amCropFrameShow(){
   if(amCropFr){ if(amCropFr.group.parent) amCropFr.group.parent.remove(amCropFr.group);
     amCropFr.group.traverse(o=>{ if(o.geometry) o.geometry.dispose(); if(o.material) o.material.dispose(); }); amCropFr=null; }
@@ -5643,6 +5669,12 @@ float amStippleA(float a, float lvl){
       else if(d[0]==='VA'){inv.push(['VD',d[1]]);volDelete(d[1].rec.id);}
       else if(d[0]==='H+'){inv.push(['H-',d[1]]);holeRemove(d[1].id);}
       else if(d[0]==='H-'){inv.push(['H+',d[1]]);holeAdd(d[1]);}
+      // 811 (D1): a window or a crop the hand deleted comes back in its place, the same id (its section and its sheet view
+      // stayed in the drawing and come back with it); the redo deletes it again
+      else if(d[0]==='W-'){inv.push(['W+',d[1]]); if(typeof amWinRestore==='function') amWinRestore(d[1]);}
+      else if(d[0]==='W+'){inv.push(['W-',d[1]]); if(typeof amWinDeleteId==='function') amWinDeleteId(d[1].W.id);}
+      else if(d[0]==='K-'){inv.push(['K+',d[1]]); amCropRestore(d[1]);}
+      else if(d[0]==='K+'){inv.push(['K-',d[1]]); amCropCloseId(d[1].K.id);}
       else {const ti=d[0],f=d[1],o=d[2];inv.push([ti,f,types[ti].manual[f]]);types[ti].manual[f]=o;amSUpd(ti,f);recolorFace(f);}}
     // 695 · 710ג: the line, once, with every mark and every act of the step in its place
     for(const [T,g] of G){ if(types.indexOf(T)<0) continue; const pb=[], pf=[]; let rmax=0;
@@ -5655,6 +5687,7 @@ float amStippleA(float a, float lvl){
     inv.reverse(); colAttr.needsUpdate=true;flatAttr.needsUpdate=true;desAttr.needsUpdate=true;updateArea();return inv;}
   const undo=()=>{if(undoStack.length&&!(typeof amCutJob!=='undefined'&&amCutJob)){redoStack.push(applyDiff(undoStack.pop()));updateHB();}};
   const redo=()=>{if(redoStack.length&&!(typeof amCutJob!=='undefined'&&amCutJob)){undoStack.push(applyDiff(redoStack.pop()));updateHB();}};
+  amHistHook=e=>{undoStack.push([e]);redoStack.length=0;updateHB();};   // 811 (D1): a crop the hand closed — a step
   function updateHB(){
     // 527: an open polygon is something to take back too — its last point (256), so ↶ is not dimmed while it is open
     const open=(typeof curPoly!=='undefined'&&!!curPoly&&curPoly.pts.length>0);
@@ -5687,7 +5720,9 @@ float amStippleA(float a, float lvl){
   window.amCropAfter=()=>{ if(window.amInvalidate) window.amInvalidate(); };
   window.amCropKeep=()=>{ if(typeof markUnexported==='function') markUnexported(true); };   // a change the sheet has not taken out yet
   if($('addCrop')) $('addCrop').onclick=()=>{ amCropAdd(target,Math.max(1e-3,dist*0.18)); };
-  window.addEventListener('keydown',e=>{ if((e.key||'')==='Escape'&&amCropSel>=0) amCropPick(-1); });
+  window.addEventListener('keydown',e=>{ if((e.key||'')==='Escape'&&amCropSel>=0) amCropPick(-1);
+    const tg=(e.target&&e.target.tagName)||'';            // 811: Delete closes the chosen crop (a step of the history)
+    if((e.key||'')==='Delete'&&amCropSel>=0&&tg!=='INPUT'&&tg!=='TEXTAREA'&&!(e.target&&e.target.isContentEditable)){ e.preventDefault(); amCropCloseH(amCropSel); } });
   amCropFinger=true;
   amCropChips();
   const touchList=()=>[...ptrs.values()].filter(p=>p.type==='touch');
