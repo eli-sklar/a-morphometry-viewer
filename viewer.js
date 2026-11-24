@@ -915,6 +915,7 @@ function amCropTouch(){ amCropRev++; amCropPrepd=null; amCropMaskC=null;
   if(typeof amCropPack==='function') amCropPack();
   if(typeof amCropChips==='function') amCropChips();
   if(typeof amCropAfter==='function') amCropAfter();   // the screen's own readers of the crops (an id pass, a live selection)
+  if(!amCropInHand&&!amCropHistT&&typeof amHistHook==='function'&&amHistHook) amCropHist0=JSON.stringify(amCrops);   // 812ג: not of the hand — the new baseline
   if(typeof invalidate==='function') invalidate(); }
 /* The hiding in the picture: every material that is drawn is wrapped once (amCropMat) — its own shader change runs
    first, as amThru's — and throws away a fragment a crop hides, in the model's coordinates. The injection is at the
@@ -1047,7 +1048,8 @@ function amCropChips(){
       c.onclick=()=>amCropPick(i===amCropSel?-1:i); }
     box.appendChild(c); }); }
 // a change by the hand: the list is new for every reader, and is kept with the work
-function amCropChanged(){ amCropTouch(); if(typeof amCropKeep==='function'){ clearTimeout(amCropSaveT); amCropSaveT=setTimeout(amCropKeep,400); }
+var amCropInHand=false;   // 812ג: amCropTouch called by a change of the hand (its "before" is the baseline as it was)
+function amCropChanged(){ amCropInHand=true; try{ amCropTouch(); }finally{ amCropInHand=false; } if(typeof amCropKeep==='function'){ clearTimeout(amCropSaveT); amCropSaveT=setTimeout(amCropKeep,400); }
   if(typeof amHistHook==='function'&&amHistHook){ if(!amCropHistT) amCropHistAt=(typeof undoStack!=='undefined')?undoStack.length:-1;   // 812ב: where it happened
     clearTimeout(amCropHistT); amCropHistT=setTimeout(amCropHistCommit,600); } }   // 812
 // 812 (799 (1), מ3): a change of the crops by the hand is a step — the list before and after, once it rests (a drag is one step)
