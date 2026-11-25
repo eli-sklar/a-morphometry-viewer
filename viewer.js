@@ -7622,6 +7622,121 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
     b.title=(typeof amAdaLocate==='function')?'אתר: מקרב את המבט לכל הסימון של השכבה, ושולח ממנו גל של אדוות כמו "אתר" של עדה'
       :'אתר: מקרב את המבט לכל הסימון של השכבה, ומדגיש אותו לרגע';   // 815ב: the iPad — the box until 1.8.2
     b.onclick=e=>{ e.stopPropagation(); amLayerFind(kind,T,i); }; return b; }
+  // 834: the ripples of "אתר" — from ada.js (Ada's proposals, and ⌖ on a layer: 815ב), shared with the iPad. Needs, in its
+  // scope: pos (N×9), cen (N×3), N, CELL, dist, scene, invalidate
+  // "אתר" (Eli, 24/10: "כפתור אתר שבלחיצה יוציא גל של אדוות זהובות סביב הסימון במודל, כך שאפשר יהיה לאתר אותו בקלות").
+  // 573 (Eli, 24/10: "שהאדוות יצאו מהשפה של האזור המסומן בצורה של השפה ויתפשטו משם", "יש כמובן הכרח לשמור על דיוק
+  // פיזיקלי"; between interference and a first front, on a live sample: "חזית ראשונה מתמזגת, זה עובד יפה"): the ripples
+  // are the region's first front — the distance ALONG the surface from its rim, so a ring keeps the rim's shape, goes round
+  // a corner onto the wall, and two fronts that meet become one. Drawn on the surface, and faintly through what hides it
+  var amAdaRipples=[];
+  const AM_ADA_RIPPLE_MS=1900, AM_ADA_RIPPLE_CAP=300000;   // one pulse; the faces the front may cross at most (a big scan, from afar)
+  // the distance along the surface from a set of faces. Each triangle is crossed by the front as a straight line, unfolded
+  // into its plane (the fast-marching update); a corner's edge where the front does not cross between its two others.
+  // Pure — the QA layer runs it on its own: P the corners (nf*9), S 1 on the seed faces (distance 0); returns each corner's
+  // distance (nf*3), Infinity past dmax
+  function amAdaGeoDist(P,nf,S,dmax){
+    const id=new Map(), C=new Int32Array(nf*3), V=[]; let nv=0;
+    for(let i=0;i<nf*3;i++){ const o=i*3, k=Math.round(P[o]*1e5)+','+Math.round(P[o+1]*1e5)+','+Math.round(P[o+2]*1e5);
+      let v=id.get(k); if(v===undefined){ v=nv++; id.set(k,v); V.push(P[o],P[o+1],P[o+2]); } C[i]=v; }
+    const at=new Int32Array(nv+1); for(let i=0;i<nf*3;i++) at[C[i]+1]++;
+    for(let v=0;v<nv;v++) at[v+1]+=at[v];
+    const fill=at.slice(0,nv), VF=new Int32Array(nf*3); for(let i=0;i<nf*3;i++) VF[fill[C[i]]++]=(i/3)|0;
+    const T=new Float64Array(nv).fill(Infinity), done=new Uint8Array(nv);
+    let hk=new Float64Array(1024), hv=new Int32Array(1024), hn=0;
+    const push=(k,v)=>{ if(hn===hk.length){ const x=new Float64Array(hn*2); x.set(hk); hk=x; const y=new Int32Array(hn*2); y.set(hv); hv=y; }
+      let i=hn++; while(i>0){ const q=(i-1)>>1; if(hk[q]<=k) break; hk[i]=hk[q]; hv[i]=hv[q]; i=q; } hk[i]=k; hv[i]=v; };
+    const pop=()=>{ const v=hv[0], k=hk[--hn], w=hv[hn]; let i=0;
+      for(;;){ let c=2*i+1; if(c>=hn) break; if(c+1<hn&&hk[c+1]<hk[c]) c++; if(hk[c]>=k) break; hk[i]=hk[c]; hv[i]=hv[c]; i=c; }
+      if(hn){ hk[i]=k; hv[i]=w; } return v; };
+    const d=(a,b)=>Math.hypot(V[a*3]-V[b*3],V[a*3+1]-V[b*3+1],V[a*3+2]-V[b*3+2]);
+    // A, B known; C across the triangle, unfolded: A at 0, B on the x axis, C above. The front's source below AB, |SA|=TA,
+    // |SB|=TB, and the ray from it to C must cross AB; else nothing (the edges answer). Two seed corners: the front is AB
+    // itself, and C's distance is to the segment. (Measured against the exact distance, 24/10: this one is off by a constant
+    // below one edge — the plane-wave update instead grows its error with the distance, 1-3%)
+    const tri=(A,B,Cc)=>{ const c=d(A,B), b=d(A,Cc); if(c<1e-12) return Infinity;
+      const cx=((V[Cc*3]-V[A*3])*(V[B*3]-V[A*3])+(V[Cc*3+1]-V[A*3+1])*(V[B*3+1]-V[A*3+1])+(V[Cc*3+2]-V[A*3+2])*(V[B*3+2]-V[A*3+2]))/c;
+      const cy=Math.sqrt(Math.max(0,b*b-cx*cx)); if(cy<1e-12) return Infinity;
+      const ta=T[A], tb=T[B];
+      if(ta===0&&tb===0) return cx<0?b:cx>c?d(B,Cc):cy;
+      const sx=(ta*ta-tb*tb+c*c)/(2*c), h=ta*ta-sx*sx; if(h<0) return Infinity;
+      const sy=-Math.sqrt(h), x0=sx+(cx-sx)*(-sy)/(cy-sy);
+      return (x0<0||x0>c)?Infinity:Math.hypot(cx-sx,cy-sy); };
+    for(let f=0;f<nf;f++) if(S[f]) for(let q=0;q<3;q++){ const v=C[f*3+q]; if(T[v]!==0){ T[v]=0; push(0,v); } }
+    while(hn){ const v=pop(); if(done[v]) continue; if(T[v]>dmax) break; done[v]=1;
+      for(let j=at[v];j<at[v+1];j++){ const o=VF[j]*3;
+        for(let q=0;q<3;q++){ const c=C[o+q]; if(c===v||done[c]) continue;
+          const b=C[o+(q+1)%3]===v?C[o+(q+2)%3]:C[o+(q+1)%3];
+          let t=T[v]+d(v,c);
+          if(b!==v&&b!==c&&done[b]){ t=Math.min(t,T[b]+d(b,c),tri(v,b,c)); }
+          if(t<T[c]){ T[c]=t; push(t,c); } } } }
+    const out=new Float32Array(nf*3); for(let i=0;i<nf*3;i++){ const v=C[i]; out[i]=done[v]?T[v]:Infinity; }
+    return out; }
+  function amAdaRegionGeo(pid,rid){
+    const P=(pid&&typeof pid==='object')?pid:(typeof amAdaProps!=='undefined'?amAdaProps.find(x=>x.id===pid):null); if(!P) return null;   // 834: the iPad has no proposals   // 608: or a place's own {faces}
+    const R=(P.regions||[]).filter(r=>!rid||r.rid===rid), F=Array.isArray(P.faces)?P.faces:Array.isArray(P.near_faces)?P.near_faces:[].concat(...R.map(r=>(r.faces||(r.add||[]).concat(r.del||[],r.cut?r.cut.faces:[]))));
+    if(!F.length) return null;
+    let cx=0, cy=0, cz=0;
+    for(const f of F){ cx+=cen[f*3]; cy+=cen[f*3+1]; cz+=cen[f*3+2]; }
+    cx/=F.length; cy/=F.length; cz/=F.length;
+    let rad=0; for(const f of F) rad=Math.max(rad,Math.hypot(cen[f*3]-cx,cen[f*3+1]-cy,cen[f*3+2]-cz));
+    return {F:F, c:[cx,cy,cz], rad:rad}; }
+  const AM_ADA_RIPPLE_VS='attribute float dd; varying float vd; void main(){ vd=dd; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }';
+  // the pulse: a few crests under a bell, gold on the crests and dark in the troughs, fading as it goes and before the edge
+  // of what was measured
+  const AM_ADA_RIPPLE_FS='uniform float front, lam, sig, amp, op, dmax; varying float vd;\n'
+    +'void main(){ float x=vd-front; float a=exp(-(x/sig)*(x/sig))*cos(6.2831853*x/lam)*amp*(1.0-smoothstep(0.8*dmax,dmax,vd));\n'
+    +'  if(a>0.0) gl_FragColor=vec4(0.85,0.66,0.24,a*op); else gl_FragColor=vec4(0.07,0.06,0.05,-a*0.75*op);\n'
+    +'  if(gl_FragColor.a<0.01) discard; }';
+  function amAdaLocate(pid,rid){
+    const G=amAdaRegionGeo(pid,rid); if(!G) return;   // 587 (Eli, 26/10): "אתר" says where — it does not move the view
+    // how far the front goes: past the region's size, and far enough to be seen from where the view stands
+    // 587 (zzz, 26/10: the ripples never showed): the front starts at the region's EDGE, not from all of it. A big region
+    // (a whole proposal on a dense scan: 500 thousand sub-faces) used to fill the cap by itself, and the front shrank to one
+    // cell (15 cm) — measured on zzz. Now a coarse grid (cells of a quarter of the front) is walked out from the region's
+    // cells over the cells the surface occupies: the ring around the region, and the region's cells that touch it (its
+    // edge); only those go into the geodesic front.
+    const dmax=Math.min(Math.max(G.rad*2.5, dist*0.12, 0.3), Math.max(dist*0.25, 0.6));
+    const vox=Math.max(dmax/4, CELL), OFF=65536, K=131072;
+    const ck=f=>((Math.floor(cen[f*3]/vox)+OFF)*K+(Math.floor(cen[f*3+1]/vox)+OFF))*K+(Math.floor(cen[f*3+2]/vox)+OFF);
+    const inR=new Uint8Array(N); for(const f of G.F) inR[f]=1;
+    const keyOf=new Float64Array(N), occ=new Set(); for(let f=0;f<N;f++){ const k=ck(f); keyOf[f]=k; occ.add(k); }
+    const lev=new Map(); let fr=[];
+    for(const f of G.F){ const k=keyOf[f]; if(!lev.has(k)){ lev.set(k,0); fr.push(k); } }
+    const steps=Math.ceil(dmax/vox)+1, nb=[]; for(let i=-1;i<=1;i++) for(let j=-1;j<=1;j++) for(let l=-1;l<=1;l++) if(i||j||l) nb.push((i*K+j)*K+l);
+    for(let s=1;s<=steps&&fr.length;s++){ const nx=[]; for(const k of fr) for(const d of nb){ const q=k+d; if(occ.has(q)&&!lev.has(q)){ lev.set(q,s); nx.push(q); } } fr=nx; }
+    const ring=[], edge=[];
+    for(let f=0;f<N;f++){ const L=lev.get(keyOf[f]); if(L===undefined) continue;
+      if(!inR[f]) ring.push(f);
+      else if(L===0&&nb.some(d=>lev.get(keyOf[f]+d)===1)) edge.push(f); }        // a region cell beside the ring: its edge
+    let cand=edge.concat(ring);
+    if(cand.length>AM_ADA_RIPPLE_CAP){                              // still too many: the ring nearest the region first
+      const o=ring.map((f,i)=>i).sort((x,y)=>lev.get(keyOf[ring[x]])-lev.get(keyOf[ring[y]]));
+      const e=edge.slice(0,AM_ADA_RIPPLE_CAP>>1); cand=e.concat(o.slice(0,AM_ADA_RIPPLE_CAP-e.length).map(i=>ring[i])); }
+    const nf=cand.length, P3=new Float32Array(nf*9), S=new Uint8Array(nf);
+    cand.forEach((f,i)=>{ for(let k=0;k<9;k++) P3[i*9+k]=pos[f*9+k]; if(inR[f]) S[i]=1; });
+    const T=amAdaGeoDist(P3,nf,S,dmax);
+    const lam=dmax/6, sig=lam*1.2, far=dmax+4*sig, keep=[];
+    for(let i=0;i<nf;i++) if(!S[i]&&Math.min(T[i*3],T[i*3+1],T[i*3+2])<=dmax) keep.push(i);
+    const PP=new Float32Array(keep.length*9), DD=new Float32Array(keep.length*3);
+    keep.forEach((i,j)=>{ for(let k=0;k<9;k++) PP[j*9+k]=P3[i*9+k]; for(let q=0;q<3;q++){ const v=T[i*3+q]; DD[j*3+q]=isFinite(v)?v:far; } });
+    const geo=new THREE.BufferGeometry(); geo.setAttribute('position',new THREE.BufferAttribute(PP,3)); geo.setAttribute('dd',new THREE.BufferAttribute(DD,1));
+    const mk=(op,depth)=>new THREE.ShaderMaterial({uniforms:{front:{value:-sig}, lam:{value:lam}, sig:{value:sig}, amp:{value:1}, op:{value:op}, dmax:{value:dmax}},
+      vertexShader:AM_ADA_RIPPLE_VS, fragmentShader:AM_ADA_RIPPLE_FS, transparent:true, depthWrite:false, depthTest:depth, side:THREE.DoubleSide,
+      polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-6});
+    // on the surface where it shows, and faintly through what stands in front of it — a region behind a wall still says where
+    const on=new THREE.Mesh(geo,mk(1.0,true)), thru=new THREE.Mesh(geo,mk(0.35,false));
+    on.renderOrder=999; thru.renderOrder=998; scene.add(thru); scene.add(on);
+    amAdaRipples.push({meshes:[on,thru], geo:geo, t0:performance.now(), dmax:dmax, sig:sig, faces:keep.length, done:false});
+    requestAnimationFrame(amAdaRippleTick); }
+  function amAdaRippleTick(){
+    const now=performance.now();
+    for(const R of amAdaRipples){ const u=(now-R.t0)/AM_ADA_RIPPLE_MS;
+      if(u>=1){ for(const m of R.meshes){ scene.remove(m); m.material.dispose(); } R.geo.dispose(); R.done=true; continue; }
+      for(const m of R.meshes){ const U=m.material.uniforms; U.front.value=-R.sig+(R.dmax+R.sig)*u; U.amp.value=1-0.85*u; } }
+    amAdaRipples=amAdaRipples.filter(r=>!r.done);
+    invalidate();
+    if(amAdaRipples.length) requestAnimationFrame(amAdaRippleTick); }   // 834: ⌖ on a layer — the ripples of "אתר", as in the measurement screen (815ב)
 /*AM_PAL400_START*/
 // 400 (Eli, 01/10): one colour board wherever a colour is chosen. The six palettes Eli sent,
 // as a matrix: a row each (red, yellow, green, blue, violet, summer), dark on the right and
@@ -8100,6 +8215,7 @@ const amPal=(function(){
   window.__am={N,FO,types,lenTypes,lines,roi,prob,area,getSheet,applySheet,paintAt,growAt,
     autoComplete,beginH,commitH,undo,redo,setMode:setMode,isRepair,isType,fit,
     mkType,mkLenType,activateT,activateL,
-    cam:()=>({p:[camera.position.x,camera.position.y,camera.position.z], t:[target.x,target.y,target.z]})};   // 814: the QA reads the view
+    cam:()=>({p:[camera.position.x,camera.position.y,camera.position.z], t:[target.x,target.y,target.z]}),
+    rip:()=>(typeof amAdaRipples!=='undefined'?amAdaRipples.length:-1)};   // 834: the QA counts the ripples   // 814: the QA reads the view
 }
 
