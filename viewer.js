@@ -110,6 +110,17 @@ async function asideDrop(it){
 
 /* ================= boot: renderer first, engine wires up per loaded file ====== */
 const $=id=>document.getElementById(id);
+/* 746 stage 2 (the plan approved 23/11; 766 (1)): every number that leaves the screen goes through the work's s — here
+   only. The model and every stored value never change: a length shown is the model's × s, an area × s², a volume × s³
+   (d: 1, 2, 3; 0 — a count or an angle, as is). A length a person types is ÷ s on the way in (amSin). AM_S is 1 until the
+   screen learns the work's s (the editor: /api/work and after "החל"/"בטל"; the iPad and the viewer: their data); with 1
+   every number is what it was, to the bit. The Python twin: units.out / units.inn. Never `scale` — that is the ingest's. */
+var AM_S=1;
+function amS(v,d){ if(v==null||typeof v!=='number'||!isFinite(v)) return v; const k=(d===undefined)?1:d, s=(typeof AM_S==='number'&&AM_S>0)?AM_S:1;   // a call before the var's line: 1
+  if(!k||s===1) return v; return v*Math.pow(s,k); }
+function amSin(v,d){ if(v==null||typeof v!=='number'||!isFinite(v)) return v; const k=(d===undefined)?1:d, s=(typeof AM_S==='number'&&AM_S>0)?AM_S:1;
+  if(!k||s===1) return v; return v/Math.pow(s,k); }
+function amSSet(s){ s=+s; const was=AM_S; AM_S=(s>0&&isFinite(s))?s:1; return AM_S!==was; }   // 746: every number out through s
 /* 726 (Eli, 18/11: "לחיצה אחת = פעולה אחת"): one press of Esc closes ONE thing. A held key repeats, and the repeats of
    the Esc that closed a window went on to whatever was under it (a dialog swallows only the event it sees): to a
    rejection in Ada's review, to an open polygon, to the map's cutting frame; in a tag's card — out of the full photo
@@ -3469,7 +3480,7 @@ mat.onBeforeCompile=sh=>{
   }
   function amLenCntShow(){
     for(const lt of lenTypes){let s=0;for(const ln of lines)if(ln.t===lt.id)s+=ln.len;
-      const e3=document.getElementById('lA_'+lt.id); if(e3)e3.textContent=s.toFixed(2);}
+      const e3=document.getElementById('lA_'+lt.id); if(e3)e3.textContent=amS(s).toFixed(2);}
     for(const ct of cntTypes){let n=0;for(const m of xmarks)if(m.t===ct.id)n++;
       const e4=document.getElementById('cA_'+ct.id); if(e4)e4.textContent=String(n);}
   }
@@ -3909,7 +3920,7 @@ mat.onBeforeCompile=sh=>{
       // total on its chip follows every rebuild — a point placed, dropped, dragged, taken back or brought forward, a
       // sheet loaded — and not only the next building of the chips. A hidden layer too: measured, not drawn.
       const _runs=rulRuns(T.id), _rA=document.getElementById('rA_'+T.id);
-      if(_rA){ let tot=0; for(const g of _runs) tot+=g.len; _rA.textContent=tot.toFixed(2); }
+      if(_rA){ let tot=0; for(const g of _runs) tot+=g.len; _rA.textContent=amS(tot).toFixed(2); }
       if(T.hid) continue;                         // 9: hidden — measured, not drawn
       const col=new THREE.Color(T.hex||'#b8934a');
       // the ruler layer's opacity, as in the viewer and the report screen (302); the tag
@@ -3942,7 +3953,7 @@ mat.onBeforeCompile=sh=>{
       // one tag per run, at its centroid: "3 : 4.67 מ'" — the number and the sum, which is
       // what the report prints too, so the model and the table cannot disagree
       for(const run of _runs){
-        const sp=rulTag(run.len.toFixed(2)+' מ\u05f3', T.hex);   // 373: the reading, without the report's number
+        const sp=rulTag(amS(run.len).toFixed(2)+' מ\u05f3', T.hex);   // 373: the reading, without the report's number
         sp.userData.amTag={kind:'rul', t:T.id, ids:run.pts.map(x=>x.id)};   // 321: the run, by its tag
         sp.position.set(run.c.x,run.c.y,run.c.z);
         // 722 (Eli, 17/11): the label goes with its line — seen when one of the run's points, or the middle of one of its
@@ -4037,7 +4048,7 @@ mat.onBeforeCompile=sh=>{
     const q=document.createElement('div');
     q.style.cssText='margin-bottom:16px;line-height:1.7';
     q.textContent='הנקודה שייכת לרצף '+run.n+' — '+run.pts.length+' נקודות, '
-      +run.len.toFixed(2)+' מ\u05f3. מה למחוק?';
+      +amS(run.len).toFixed(2)+' מ\u05f3. מה למחוק?';
     const row=document.createElement('div');
     row.style.cssText='display:flex;gap:8px;justify-content:flex-start';
     const mk=(txt,fn,primary)=>{
@@ -5191,9 +5202,9 @@ float amStippleA(float a, float lvl){
   }
   function amMeasText(at,kind,i){
     if(kind==='s'){ const r=SMR.filter(q=>q.at===at)[i];
-      return amMeasNo(at,'s',i)+' : '+(r?r.area:0).toFixed(2)+' מ״ר · מוחלק '+(r?r.level:0); }
+      return amMeasNo(at,'s',i)+' : '+amS(r?r.area:0,2).toFixed(2)+' מ״ר · מוחלק '+(r?r.level:0); }
     const L=polys.filter(q=>q.at===at), P=(i<L.length)?L[i]:curPoly;
-    return amMeasNo(at,'p',i)+' : '+(P?P.area:0).toFixed(2)+' מ״ר';
+    return amMeasNo(at,'p',i)+' : '+amS(P?P.area:0,2).toFixed(2)+' מ״ר';
   }
   let pgWait=setInterval(()=>{ if(!pgTexAt(0.5,0.5)) return; clearInterval(pgWait);
     if(polys.some(P=>P._fill&&!P._fill.wall&&P._fill.surf.length)) polyRebuild(); },500);
@@ -7201,21 +7212,22 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
     // 522 (Eli, 13/10: "סרט המדידה צר מאוד (על המודל הזה שהוא גדול מאוד)"): 2 mm to 50 cm, on a logarithmic slider —
     // as fine at the narrow end as it was, wide enough at the far end for a facade; the tape's own width on the model
     if(activeKind==='len'){const br=document.getElementById('brush');
-      lineW=0.002*Math.pow(250,(v-(+br.min))/((+br.max)-(+br.min)));
-      document.getElementById('brushV').textContent=lineW<0.01?(lineW*1000).toFixed(lineW<0.003?1:0)+' מ"מ':(lineW*100).toFixed(lineW<0.1?1:0)+' ס"מ';}
+      const w=0.002*Math.pow(250,(v-(+br.min))/((+br.max)-(+br.min)));   // 746: the width a person sets — true; the model's ÷s
+      lineW=amSin(w);
+      document.getElementById('brushV').textContent=w<0.01?(w*1000).toFixed(w<0.003?1:0)+' מ"מ':(w*100).toFixed(w<0.1?1:0)+' ס"מ';}
     else if(activeKind==='cnt'){
       // on a counter layer the slider is the diamond DIAMETER, in true metres on the
       // model (user 12/08): slider 2..40 -> 2..40cm; existing diamonds resize live
       const T=cntTypes[activeC];
       document.getElementById('brushV').textContent=v.toFixed(0)+' ס"מ';
-      if(T&&Math.abs(T.size-v/100)>1e-9){T.size=v/100;resizeCnt(T);markUnexported(true);invalidate();}}
+      if(T&&Math.abs(T.size-amSin(v/100))>1e-9){T.size=amSin(v/100);resizeCnt(T);markUnexported(true);invalidate();}}   // 746: true cm ÷s
   // 25/09: on a ruler layer the slider is the LINE'S WIDTH, in screen pixels (Eli's choice
   // ב) — the layer's own, like a counter's diameter, and it redraws live
     else if(activeKind==='rul'){const T=rulTypes[activeR], br=document.getElementById('brush');
       const w=amRulWFromSlider(v,+br.min,+br.max);
       document.getElementById('brushV').textContent=w+(w===1?' פיקסל':' פיקסלים');
       if(T&&amRulWOf(T)!==w){T.w=w;rulRebuild();markUnexported(true);}}
-    else {brushR=v/100;document.getElementById('brushV').textContent=(brushR*100).toFixed(0)+' ס"מ';}}
+    else {brushR=amSin(v/100);document.getElementById('brushV').textContent=v.toFixed(0)+' ס"מ';}}   // 746 (2): the radius set — true; the model's ÷s
   $('brush').oninput=applyBrush;
   $('grtol').oninput=e=>{growTol=+e.target.value;$('grtolV').textContent=e.target.value;};
   $('thr').oninput=e=>{const v=e.target.value/1000;$('thrV').textContent=v.toFixed(3);
@@ -7335,12 +7347,12 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
     // the hand's. Without this the slider kept the last kind's position, and the next kind
     // read it as its own — a ruler at 10 pixels came back to the area brush as 60 cm.
     {const br=document.getElementById('brush');
-     if(activeKind==='area'||activeKind==='vol') br.value=Math.round(brushR*100);
-     else if(activeKind==='len') br.value=Math.round(+br.min+Math.log(Math.max(0.002,Math.min(0.5,lineW))/0.002)/Math.log(250)*(+br.max-(+br.min)));}   // 522
+     if(activeKind==='area'||activeKind==='vol') br.value=Math.round(amS(brushR)*100);   // 746: the slider is true
+     else if(activeKind==='len') br.value=Math.round(+br.min+Math.log(Math.max(0.002,Math.min(0.5,amS(lineW)))/0.002)/Math.log(250)*(+br.max-(+br.min)));}   // 522
     applyBrush();}
   function activateC(i){activeKind='cnt';activeC=i;
     const T=cntTypes[i];
-    if(T)document.getElementById('brush').value=Math.round((T.size||cntDefSize())*100);
+    if(T)document.getElementById('brush').value=Math.round(amS(T.size||cntDefSize())*100);   // 746: the slider is true cm
     syncKindUI();buildChips();
     if(mode!=='add'&&mode!=='rem')setMode('add');}
   function activateT(i){activeKind='area';activeT=i;const T=types[i];
@@ -7399,7 +7411,7 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
   function amLayerHeld(kind,T){
     if(kind==='area'){const np=polys.filter(P=>P.at===T.id).length, ns=SMR.filter(r=>r.at===T.id).length;
       return {n:((T.area||0)>0?1:0)+np+ns,
-              say:(T.area||0).toFixed(2)+' מ״ר'+(np?(' · '+np+' פוליגונים'):'')+(ns?(' · '+ns+' אזורים מוחלקים'):'')};}
+              say:amS(T.area||0,2).toFixed(2)+' מ״ר'+(np?(' · '+np+' פוליגונים'):'')+(ns?(' · '+ns+' אזורים מוחלקים'):'')};}
     if(kind==='len'){const n=lines.filter(L=>L.t===T.id).length; return {n:n,say:n+' קווים'};}
     if(kind==='cnt'){const n=xmarks.filter(m=>m.t===T.id).length; return {n:n,say:n+' סמנים'};}
     if(kind==='rul'){const n=rulPts.filter(q=>q.t===T.id).length; return {n:n,say:n+' נקודות'};}
@@ -7489,7 +7501,7 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
       const inp=document.createElement('input');inp.value=T.name;inp.placeholder='שם הסוג';
       inp.onchange=()=>{T.name=inp.value;markUnexported(true);};inp.onclick=e=>e.stopPropagation();
       c.appendChild(inp);
-      const b=document.createElement('b');b.id='tA_'+T.id;b.textContent=(T.area||0).toFixed(2);c.appendChild(b);
+      const b=document.createElement('b');b.id='tA_'+T.id;b.textContent=amS(T.area||0,2).toFixed(2);c.appendChild(b);
       const u=document.createElement('span');u.className='u';u.textContent='מ״ר';c.appendChild(u);
       // 10: no measurement-mode menu on the layer — a layer holds both, and the side bar
       // picks the tool (the menu and its lock were 256's "the two cannot be mixed")
@@ -7543,7 +7555,7 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
         // the layer's total: every run of it, summed — the same number the report prints
         const b=document.createElement('b');b.id='rA_'+T.id;
         let tot=0; for(const g of rulRuns(T.id)) tot+=g.len;
-        b.textContent=tot.toFixed(2); c.appendChild(b);
+        b.textContent=amS(tot).toFixed(2); c.appendChild(b);
         const u=document.createElement('span');u.className='u';u.textContent='מ׳';c.appendChild(u);
         if(T.hid) c.style.opacity='0.45';
         c.appendChild(amFindBtn('rul',T,i));
@@ -7941,6 +7953,7 @@ const amPal=(function(){
   // only together with the counts it was written against, and the sheet carries those
   // counts. The file alone decides — no history, no server, no memory of another device.
   const AM_SHEET_READER = 14;  // 721: a stroke cut by a display crop (op.k) · 640: a tag names several photos (imgs) · 651ב: a minus among a layer's acts · 677: a learned layer's probabilities a sub-face (probS) ·  // 644: the volume marking, carried (volMark) · 433: one brush, a level per layer · 571: Ada's acts and their records   // 1 = marks only; 2 = membranes; 3 = the ruler (251); 5 = tags (332); 6 = the smooth line (335); 7 = levels 11-20 (382)
+  amSSet(am.s||1);   // 746: the work's s rides in the package (none: 1) — set as it opens, before a number is drawn
   const AM_SUB_SCHEME = (am.subScheme===2)?2:1;   // 539: 1 — one k; 2 — a target size, k_f = sqrt(cnt) (the work says which)
   function amB64u8(b){ const t=atob(b), a=new Uint8Array(t.length);
     for(let i=0;i<t.length;i++) a[i]=t.charCodeAt(i); return a; }
