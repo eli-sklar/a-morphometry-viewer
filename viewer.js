@@ -120,6 +120,8 @@ function amS(v,d){ if(v==null||typeof v!=='number'||!isFinite(v)) return v; cons
   if(!k||s===1) return v; return v*Math.pow(s,k); }
 function amSin(v,d){ if(v==null||typeof v!=='number'||!isFinite(v)) return v; const k=(d===undefined)?1:d, s=(typeof AM_S==='number'&&AM_S>0)?AM_S:1;
   if(!k||s===1) return v; return v/Math.pow(s,k); }
+function amAccShow(t){ const e=document.getElementById('accLine'); if(!e) return;   // 885 (766 (4)/(7)): the package's own line, as written
+  if(typeof t==='string'&&t){ e.textContent=t; e.style.display=''; } else { e.textContent=''; e.style.display='none'; } }
 function amSSet(s){ s=+s; const was=AM_S; AM_S=(s>0&&isFinite(s))?s:1; return AM_S!==was; }   // 746: every number out through s
 /* 726 (Eli, 18/11: "לחיצה אחת = פעולה אחת"): one press of Esc closes ONE thing. A held key repeats, and the repeats of
    the Esc that closed a window went on to whatever was under it (a dialog swallows only the event it sees): to a
@@ -502,7 +504,7 @@ function amAboutMount(btn,ver){
 }
 // 536 (14/10): viewer.js carries its own version — the page's number (#ver) is index.html's, and the two could part in a
 // cache; the About line shows both ("גרסה 47 · קוד 47"), so a gap shows at once
-const VIEWER_JS_VER=77;
+const VIEWER_JS_VER=78;
 amAboutMount($('logoBtn'),{what:'צפיין האייפד',version:((($('ver')||{}).textContent||'').replace(/[^0-9.]+/g,'')||'?')+' · קוד '+VIEWER_JS_VER});
 /* 520 (Eli, 13/10: "המקלדת חזרה להיות הקטנה (ומעצבנת)" — the notes app's is the large one, a reverse pinch does not help, no
    keyboard is paired, a fresh start keeps it small): a TEMPORARY keyboard check, opened from the About box only (453's
@@ -7954,6 +7956,7 @@ const amPal=(function(){
   // counts. The file alone decides — no history, no server, no memory of another device.
   const AM_SHEET_READER = 14;  // 721: a stroke cut by a display crop (op.k) · 640: a tag names several photos (imgs) · 651ב: a minus among a layer's acts · 677: a learned layer's probabilities a sub-face (probS) ·  // 644: the volume marking, carried (volMark) · 433: one brush, a level per layer · 571: Ada's acts and their records   // 1 = marks only; 2 = membranes; 3 = the ruler (251); 5 = tags (332); 6 = the smooth line (335); 7 = levels 11-20 (382)
   amSSet(am.s||1);   // 746: the work's s rides in the package (none: 1) — set as it opens, before a number is drawn
+  amAccShow(am.acc);   // 885: the accuracy line of the applied control-point fit (none: no line — a work opened after one clears it)
   const AM_SUB_SCHEME = (am.subScheme===2)?2:1;   // 539: 1 — one k; 2 — a target size, k_f = sqrt(cnt) (the work says which)
   function amB64u8(b){ const t=atob(b), a=new Uint8Array(t.length);
     for(let i=0;i<t.length;i++) a[i]=t.charCodeAt(i); return a; }
