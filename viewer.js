@@ -120,9 +120,9 @@ function amS(v,d){ if(v==null||typeof v!=='number'||!isFinite(v)) return v; cons
   if(!k||s===1) return v; return v*Math.pow(s,k); }
 function amSin(v,d){ if(v==null||typeof v!=='number'||!isFinite(v)) return v; const k=(d===undefined)?1:d, s=(typeof AM_S==='number'&&AM_S>0)?AM_S:1;
   if(!k||s===1) return v; return v/Math.pow(s,k); }
+function amSSet(s){ s=+s; const was=AM_S; AM_S=(s>0&&isFinite(s))?s:1; return AM_S!==was; }   // 746: every number out through s
 function amAccShow(t){ const e=document.getElementById('accLine'); if(!e) return;   // 885 (766 (4)/(7)): the package's own line, as written
   if(typeof t==='string'&&t){ e.textContent=t; e.style.display=''; } else { e.textContent=''; e.style.display='none'; } }
-function amSSet(s){ s=+s; const was=AM_S; AM_S=(s>0&&isFinite(s))?s:1; return AM_S!==was; }   // 746: every number out through s
 /* 726 (Eli, 18/11: "לחיצה אחת = פעולה אחת"): one press of Esc closes ONE thing. A held key repeats, and the repeats of
    the Esc that closed a window went on to whatever was under it (a dialog swallows only the event it sees): to a
    rejection in Ada's review, to an open polygon, to the map's cutting frame; in a tag's card — out of the full photo
