@@ -7636,15 +7636,43 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
     b.title=(typeof amAdaLocate==='function')?'אתר: מקרב את המבט לכל הסימון של השכבה, ושולח ממנו גל של אדוות כמו "אתר" של עדה'
       :'אתר: מקרב את המבט לכל הסימון של השכבה, ומדגיש אותו לרגע';   // 815ב: the iPad — the box until 1.8.2
     b.onclick=e=>{ e.stopPropagation(); amLayerFind(kind,T,i); }; return b; }
+  // 923 (Eli, 28/11: "אתר" in the sheet as in the measurement screen; the decision: build it once and share it): the pulse of
+  // the ripples of "אתר" — ONE source for the measurement screen and the iPad (amRipple: the front rides the distance along
+  // the model's surface) and the sheet (sheet.js: the front in the paper's plane, from the proposal's own lines). Where the
+  // front stands is each screen's own; how it pulses is this: a few crests under a bell, gold on the crests and dark in the
+  // troughs, fading as it goes and before the edge of its reach, one pulse of 1.9 s. The fragment shader of the model is
+  // BUILT from these numbers (amRippleFS) — the text of 1.8.6 to the character (S65 holds it); the sheet draws the same
+  // amplitude (amRippleA) on its rings. Plain values only: the sheet loads this file whole, the products take the fragment.
+  const AM_RIPPLE={ms:1900, crests:6, sig:1.2, fade:0.85, edge:0.8, gold:[0.85,0.66,0.24], dark:[0.07,0.06,0.05], darkA:0.75, minA:0.01};
+  const AM_ADA_RIPPLE_MS=AM_RIPPLE.ms;          // one pulse
+  // a front reaching dmax: the crests' spacing (lam), the bell's width (sig), and the distance given to a corner the front
+  // never reached (far — past the bell: nothing drawn there)
+  function amRippleWave(dmax){ const lam=dmax/AM_RIPPLE.crests, sig=lam*AM_RIPPLE.sig; return {lam:lam, sig:sig, far:dmax+4*sig}; }
+  // where the front is at u (0 — the pulse starts, 1 — it ends) and how strong it still is
+  function amRippleFront(u,dmax,sig){ return -sig+(dmax+sig)*u; }
+  function amRippleAmpAt(u){ return 1-AM_RIPPLE.fade*u; }
+  // the amplitude at distance vd — the fragment shader's own line, in JS: > 0 a crest (gold), < 0 a trough (dark)
+  function amRippleA(vd,front,lam,sig,amp,dmax){ const x=vd-front, e0=AM_RIPPLE.edge*dmax, t=Math.max(0,Math.min(1,(vd-e0)/(dmax-e0)));
+    return Math.exp(-(x/sig)*(x/sig))*Math.cos(6.2831853*x/lam)*amp*(1.0-t*t*(3-2*t)); }
+  // the colour and the opacity of an amplitude (op: the layer's own) -> {rgb:[r,g,b] 0..1, a} or null (under minA: nothing)
+  function amRippleInk(a,op){ const al=a>0?a*op:-a*AM_RIPPLE.darkA*op; return al<AM_RIPPLE.minA?null:{rgb:a>0?AM_RIPPLE.gold:AM_RIPPLE.dark, a:al}; }
+  function amRippleFS(K){ const f=x=>{ const s=String(x); return /[.e]/.test(s)?s:s+'.0'; }, v=c=>c.map(f).join(',');
+    return 'uniform float front, lam, sig, amp, op, dmax; varying float vd;\n'
+      +'void main(){ float x=vd-front; float a=exp(-(x/sig)*(x/sig))*cos(6.2831853*x/lam)*amp*(1.0-smoothstep('+f(K.edge)+'*dmax,dmax,vd));\n'
+      +'  if(a>0.0) gl_FragColor=vec4('+v(K.gold)+',a*op); else gl_FragColor=vec4('+v(K.dark)+',-a*'+f(K.darkA)+'*op);\n'
+      +'  if(gl_FragColor.a<'+f(K.minA)+') discard; }'; }
+  const AM_ADA_RIPPLE_VS='attribute float dd; varying float vd; void main(){ vd=dd; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }';
+  const AM_ADA_RIPPLE_FS=amRippleFS(AM_RIPPLE);   // 923: the pulse of the ripples — one source with the measurement screen and the sheet
   // 834: the ripples of "אתר" — from ada.js (Ada's proposals, and ⌖ on a layer: 815ב), shared with the iPad. Needs, in its
-  // scope: pos (N×9), cen (N×3), N, CELL, dist, scene, invalidate
+  // scope: pos (N×9), cen (N×3), N, CELL, dist, scene, invalidate — and the pulse before it (amRipplePulse, core/ripple.js:
+  // its numbers, its shaders; 923 — one pulse for this front and the sheet's)
   // "אתר" (Eli, 24/10: "כפתור אתר שבלחיצה יוציא גל של אדוות זהובות סביב הסימון במודל, כך שאפשר יהיה לאתר אותו בקלות").
   // 573 (Eli, 24/10: "שהאדוות יצאו מהשפה של האזור המסומן בצורה של השפה ויתפשטו משם", "יש כמובן הכרח לשמור על דיוק
   // פיזיקלי"; between interference and a first front, on a live sample: "חזית ראשונה מתמזגת, זה עובד יפה"): the ripples
   // are the region's first front — the distance ALONG the surface from its rim, so a ring keeps the rim's shape, goes round
   // a corner onto the wall, and two fronts that meet become one. Drawn on the surface, and faintly through what hides it
   var amAdaRipples=[];
-  const AM_ADA_RIPPLE_MS=1900, AM_ADA_RIPPLE_CAP=300000;   // one pulse; the faces the front may cross at most (a big scan, from afar)
+  const AM_ADA_RIPPLE_CAP=300000;   // the faces the front may cross at most (a big scan, from afar); one pulse — AM_ADA_RIPPLE_MS (923)
   // the distance along the surface from a set of faces. Each triangle is crossed by the front as a straight line, unfolded
   // into its plane (the fast-marching update); a corner's edge where the front does not cross between its two others.
   // Pure — the QA layer runs it on its own: P the corners (nf*9), S 1 on the seed faces (distance 0); returns each corner's
@@ -7695,13 +7723,8 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
     cx/=F.length; cy/=F.length; cz/=F.length;
     let rad=0; for(const f of F) rad=Math.max(rad,Math.hypot(cen[f*3]-cx,cen[f*3+1]-cy,cen[f*3+2]-cz));
     return {F:F, c:[cx,cy,cz], rad:rad}; }
-  const AM_ADA_RIPPLE_VS='attribute float dd; varying float vd; void main(){ vd=dd; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }';
-  // the pulse: a few crests under a bell, gold on the crests and dark in the troughs, fading as it goes and before the edge
-  // of what was measured
-  const AM_ADA_RIPPLE_FS='uniform float front, lam, sig, amp, op, dmax; varying float vd;\n'
-    +'void main(){ float x=vd-front; float a=exp(-(x/sig)*(x/sig))*cos(6.2831853*x/lam)*amp*(1.0-smoothstep(0.8*dmax,dmax,vd));\n'
-    +'  if(a>0.0) gl_FragColor=vec4(0.85,0.66,0.24,a*op); else gl_FragColor=vec4(0.07,0.06,0.05,-a*0.75*op);\n'
-    +'  if(gl_FragColor.a<0.01) discard; }';
+  // the shaders (AM_ADA_RIPPLE_VS, AM_ADA_RIPPLE_FS) — the pulse's, amRipplePulse (923): built from its numbers, the text of
+  // 1.8.6 to the character
   function amAdaLocate(pid,rid){
     const G=amAdaRegionGeo(pid,rid); if(!G) return;   // 587 (Eli, 26/10): "אתר" says where — it does not move the view
     // how far the front goes: past the region's size, and far enough to be seen from where the view stands
@@ -7730,7 +7753,7 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
     const nf=cand.length, P3=new Float32Array(nf*9), S=new Uint8Array(nf);
     cand.forEach((f,i)=>{ for(let k=0;k<9;k++) P3[i*9+k]=pos[f*9+k]; if(inR[f]) S[i]=1; });
     const T=amAdaGeoDist(P3,nf,S,dmax);
-    const lam=dmax/6, sig=lam*1.2, far=dmax+4*sig, keep=[];
+    const W_=amRippleWave(dmax), lam=W_.lam, sig=W_.sig, far=W_.far, keep=[];     // 923: the pulse's spacing and bell
     for(let i=0;i<nf;i++) if(!S[i]&&Math.min(T[i*3],T[i*3+1],T[i*3+2])<=dmax) keep.push(i);
     const PP=new Float32Array(keep.length*9), DD=new Float32Array(keep.length*3);
     keep.forEach((i,j)=>{ for(let k=0;k<9;k++) PP[j*9+k]=P3[i*9+k]; for(let q=0;q<3;q++){ const v=T[i*3+q]; DD[j*3+q]=isFinite(v)?v:far; } });
@@ -7747,7 +7770,7 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
     const now=performance.now();
     for(const R of amAdaRipples){ const u=(now-R.t0)/AM_ADA_RIPPLE_MS;
       if(u>=1){ for(const m of R.meshes){ scene.remove(m); m.material.dispose(); } R.geo.dispose(); R.done=true; continue; }
-      for(const m of R.meshes){ const U=m.material.uniforms; U.front.value=-R.sig+(R.dmax+R.sig)*u; U.amp.value=1-0.85*u; } }
+      for(const m of R.meshes){ const U=m.material.uniforms; U.front.value=amRippleFront(u,R.dmax,R.sig); U.amp.value=amRippleAmpAt(u); } }   // 923: the pulse's
     amAdaRipples=amAdaRipples.filter(r=>!r.done);
     invalidate();
     if(amAdaRipples.length) requestAnimationFrame(amAdaRippleTick); }   // 834: ⌖ on a layer — the ripples of "אתר", as in the measurement screen (815ב)
