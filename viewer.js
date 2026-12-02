@@ -504,7 +504,7 @@ function amAboutMount(btn,ver){
 }
 // 536 (14/10): viewer.js carries its own version — the page's number (#ver) is index.html's, and the two could part in a
 // cache; the About line shows both ("גרסה 47 · קוד 47"), so a gap shows at once
-const VIEWER_JS_VER=79;
+const VIEWER_JS_VER=80;
 amAboutMount($('logoBtn'),{what:'צפיין האייפד',version:((($('ver')||{}).textContent||'').replace(/[^0-9.]+/g,'')||'?')+' · קוד '+VIEWER_JS_VER});
 /* 520 (Eli, 13/10: "המקלדת חזרה להיות הקטנה (ומעצבנת)" — the notes app's is the large one, a reverse pinch does not help, no
    keyboard is paired, a fresh start keeps it small): a TEMPORARY keyboard check, opened from the About box only (453's
@@ -636,21 +636,35 @@ function boxEdges(h,size,col){   // 721: col — the edges' colour (the display 
 // caller to add to its scene; `rotAxes` — the box axes it may turn about (since 473/6 both
 // screens give all three: the map's box tilts too)
 // 721: `look` — another screen's colours for the same frame: {edge, spike, arc, rose}; none — the frame's own
-function amFrameGroup(box,size,rotAxes,look){
+// 997 (5): `hsize` — the handles' own size (amFrameHsize: relative to the box); none — `size`, as before. The handles carry
+// userData.amH, and amFrameFit scales them to a new hsize in place when the view moves
+// 997 (4), Eli 02/12: "כתום עם מסגרת כהה" — the outline dark slate on every frame (each keeps its own fills); its width a
+// part of hs, and a part of that on the centre's thin arrows (AM_FRAME_LINE_THIN) so it does not swallow their colour
+const AM_FRAME_LINE=0x263238, AM_FRAME_LINE_W=0.07, AM_FRAME_LINE_THIN=0.4;
+function amFrameGroup(box,size,rotAxes,look,hsize){
   const group=new THREE.Group(),handles=[];
   group.position.copy(box.c);group.quaternion.copy(box.q);
   group.add(boxEdges(box.h,size,look?look.edge:undefined));
-  const hs=size*0.05, up=new THREE.Vector3(0,1,0);
+  const HS=(hsize>0&&isFinite(hsize))?hsize:size; group.userData.amHs0=HS;
+  const hs=HS*0.05, up=new THREE.Vector3(0,1,0);
   const LK=look||{}, gold=(LK.spike!==undefined)?LK.spike:0xb8934a, green=(LK.arc!==undefined)?LK.arc:0x38b000,
         rose=(LK.rose!==undefined)?LK.rose:0x38b000, blue=0x0d47a1;   // --amber --rep --acc (292)
+  // 997 (4): every visible handle gets an outline — a shell a little larger, drawn on its back side just before the handle,
+  // so only its rim shows around it; the same width on every part (ow). The handles are coloured on both sides, so an open
+  // end (the spike's base, an arc's end) shows the handle's colour and not the shell's inside. look.line — another colour
+  const OUT=(LK.line!==undefined)?LK.line:AM_FRAME_LINE, ow=hs*AM_FRAME_LINE_W, SIDE=(OUT===null)?THREE.FrontSide:THREE.DoubleSide;
+  const shell=(o,geo,dy,rz)=>{ if(OUT===null) return;
+    const m=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color:OUT,side:THREE.BackSide,depthTest:false,transparent:true,opacity:0.95}));
+    if(dy) m.position.y=dy; if(rz) m.rotation.z=rz; m.renderOrder=998; m.userData.amLine=true; o.add(m); };
   const faces=[[0,1],[0,-1],[1,1],[1,-1],[2,1],[2,-1]];
   for(const [axis,sign] of faces){
     const p=new THREE.Vector3();p.setComponent(axis,sign*box.h.getComponent(axis));
     const spike=new THREE.Mesh(concaveSpike(hs*1.7,hs*0.5),
-      new THREE.MeshBasicMaterial({color:gold,depthTest:false,transparent:true,opacity:0.95}));
+      new THREE.MeshBasicMaterial({color:gold,depthTest:false,transparent:true,opacity:0.95,side:SIDE}));
+    shell(spike,concaveSpike(hs*1.7+2*ow,hs*0.5+ow),-ow);
     const dir=AXV[axis].clone().multiplyScalar(sign);
     spike.quaternion.setFromUnitVectors(up,dir);spike.position.copy(p);
-    spike.renderOrder=999;spike.userData={axis,sign};group.add(spike);handles.push(spike);
+    spike.renderOrder=999;spike.userData={axis,sign,amH:true};group.add(spike);handles.push(spike);
   }
   // rotation grabbers (round 5, reference UX): a green ARC at every edge midpoint,
   // curling around the edge; dragging spins the box about the axis PARALLEL to that
@@ -666,32 +680,35 @@ function amFrameGroup(box,size,rotAxes,look){
       p.setComponent(u,su*box.h.getComponent(u));
       p.setComponent(v,sv*box.h.getComponent(v));
       const arc=new THREE.Mesh(new THREE.TorusGeometry(hs*0.85,hs*0.10,8,20,ARCLEN),
-        new THREE.MeshBasicMaterial({color:green,depthTest:false,transparent:true,opacity:0.95}));
+        new THREE.MeshBasicMaterial({color:green,depthTest:false,transparent:true,opacity:0.95,side:SIDE}));
+      { const da=ow/(hs*0.85); shell(arc,new THREE.TorusGeometry(hs*0.85,hs*0.10+ow,8,20,ARCLEN+2*da),0,-da); }
       arc.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(AXV[u],AXV[v],AXV[ax]));
       // the arc is centred on the TRUE 45° outward diagonal — signs only. Weighting the
       // angle by the box half-extents skewed every arc toward the long axis on an
       // elongated box (user report 12/08: "not random, but not arranged right") —
       // on the 5:1 wall the arcs collapsed to ~11° instead of 45°.
       arc.rotateZ(Math.atan2(sv,su)-ARCLEN/2);
-      arc.position.copy(p);arc.renderOrder=999;arc.userData={rot:true,axis:ax};
+      arc.position.copy(p);arc.renderOrder=999;arc.userData={rot:true,axis:ax,amH:true};
       group.add(arc);handles.push(arc);
       // an invisible fatter grab collider, so a finger can actually catch the arc
       const grab2=new THREE.Mesh(new THREE.SphereGeometry(hs*0.7,8,6),
         new THREE.MeshBasicMaterial({visible:false}));
-      grab2.position.copy(p);grab2.userData={rot:true,axis:ax};
+      grab2.position.copy(p);grab2.userData={rot:true,axis:ax,amH:true};
       group.add(grab2);handles.push(grab2);
     }
   }
   // center: 6 arrows radiating in all axes (green) + invisible grab sphere
-  const cg=new THREE.Group();
+  const cg=new THREE.Group(); cg.userData.amH=true;
   const al=hs*1.0;
   for(const s of [1,-1]) for(let ax=0;ax<3;ax++){
     const dir=AXV[ax].clone().multiplyScalar(s);
     const stem=new THREE.Mesh(new THREE.CylinderGeometry(hs*0.09,hs*0.09,al*0.7,10),
       new THREE.MeshBasicMaterial({color:rose,depthTest:false,transparent:true,opacity:0.85}));
+    { const t=ow*AM_FRAME_LINE_THIN; shell(stem,new THREE.CylinderGeometry(hs*0.09+t,hs*0.09+t,al*0.7,10)); }
     stem.quaternion.setFromUnitVectors(up,dir);stem.position.copy(dir.clone().multiplyScalar(al*0.35));cg.add(stem);
     const head=new THREE.Mesh(concaveSpike(al*0.5,hs*0.30),
-      new THREE.MeshBasicMaterial({color:rose,depthTest:false,transparent:true,opacity:0.95}));
+      new THREE.MeshBasicMaterial({color:rose,depthTest:false,transparent:true,opacity:0.95,side:SIDE}));
+    { const t=ow*AM_FRAME_LINE_THIN; shell(head,concaveSpike(al*0.5+2*t,hs*0.30+t),-t); }
     head.quaternion.setFromUnitVectors(up,dir);head.position.copy(dir.clone().multiplyScalar(al*0.72));cg.add(head);
   }
   const grab=new THREE.Mesh(new THREE.SphereGeometry(hs*0.95,12,10),
@@ -699,6 +716,27 @@ function amFrameGroup(box,size,rotAxes,look){
   group.add(cg);
   return {group,handles};
 }
+/* 997 (5), Eli 02/12: "הידיות לפעמים מאוד קטנות ... הגודל שלהן צריך להיות ביחס לתיבה ולא גודל מוחלט". The spike is half the
+   box's mean half-size, held at the depth of the box's centre between 20 and 90 pixels (a finger or a pen: 44–120) — so a
+   box far behind the turning point, or a big box near the eye, has handles one can take. -> amFrameGroup's hsize (the
+   spike is 0.085 of it). The camera given; the canvas's height from the renderer. */
+const AM_FRAME_SPIKE_K=0.5, AM_FRAME_PX_MOUSE=[20,90], AM_FRAME_PX_FINGER=[44,120];
+function amFrameWppAt(c,camera){
+  const cv=(typeof renderer!=='undefined'&&renderer&&renderer.domElement)?renderer.domElement:null;
+  const H=Math.max(1,(cv&&cv.clientHeight)||window.innerHeight||1);
+  if(camera.isOrthographicCamera) return (camera.top-camera.bottom)/Math.max(1e-9,camera.zoom)/H;
+  camera.updateMatrixWorld(); const e=camera.matrixWorld.elements;
+  const d=-((c.x-e[12])*e[8]+(c.y-e[13])*e[9]+(c.z-e[14])*e[10]);      // the depth along the line of sight
+  return 2*Math.max(d,1e-6)*Math.tan(camera.fov*Math.PI/360)/H; }
+function amFrameHsize(box,camera,finger){
+  const hm=(Math.abs(box.h.x)+Math.abs(box.h.y)+Math.abs(box.h.z))/3; let L=AM_FRAME_SPIKE_K*hm;
+  const w=amFrameWppAt(box.c,camera), P=finger?AM_FRAME_PX_FINGER:AM_FRAME_PX_MOUSE;
+  if(w>0&&isFinite(w)) L=Math.min(P[1]*w,Math.max(P[0]*w,L));
+  return Math.max(1e-6,L/0.085); }
+// a drawn frame's handles to `hsize` in place (the view moved): each handle scaled about its own place, nothing rebuilt
+function amFrameFit(group,hsize){ const s0=group&&group.userData.amHs0; if(!s0||!(hsize>0)) return;
+  const k=hsize/s0; if(Math.abs(k-(group.userData.amK||1))<1e-3) return; group.userData.amK=k;
+  group.traverse(o=>{ if(o.userData&&o.userData.amH) o.scale.setScalar(k); }); }
 // the handle under the ray (already set from the press), or null — one raycast, at the press only.
 // 732 א (the coordinator, 20/11): when the ray meets several handles — the centre first, then a face's spike, then a turning
 // arc; among the same kind the nearest. Seen face on (a window's own view) the depth edges' arcs fall on the side spikes
@@ -754,6 +792,15 @@ function amFrameMove(boxDrag,ray,box,size,done){
   box.h.setComponent(boxDrag.axis,nh);
   box.c.copy(boxDrag.cStart).addScaledVector(dirW,grow);
   done();}
+// 997 (4א): the point where `ray` meets the drag's own plane (the turning plane for an arc) -> out, or null
+function amFrameAt(boxDrag,ray,out){ return ray.ray.intersectPlane(boxDrag.rot?boxDrag.rotPlane:boxDrag.plane,out); }
+// 997 (4א): the view moved under a drag (a zoom) — the pointer, still, now meets the plane at b instead of a. The drag's start
+// moves with it (an arc: its first arm turns by the same angle), so the next move at the same pixel leaves the box as it is
+function amFrameRebase(boxDrag,box,a,b){
+  if(boxDrag.rot){ const u=a.clone().sub(box.c), v=b.clone().sub(box.c);
+    if(u.lengthSq()<1e-12||v.lengthSq()<1e-12) return;
+    boxDrag.v0.applyAxisAngle(boxDrag.axisW,Math.atan2(u.clone().cross(v).dot(boxDrag.axisW),u.dot(v))); return; }
+  boxDrag.start.add(b.clone().sub(a)); }
 /* 739 (5ה), Eli 19/11: "מאשר את ההמלצה ומבקש להכיל אותה על כל התיבות בכל המסכים" — a press on a handle CHOOSES it (it
    is lit, and stays chosen after the release); Shift+arrow moves it 1 cm, Shift+Ctrl+arrow 1 mm — on every box of this
    frame, in every screen. With no handle chosen the arrows stay as they were (483).
@@ -772,6 +819,8 @@ function amFrameMove(boxDrag,ray,box,size,done){
 var amFrameRegs={}, amFrameSel=null, amFrameKeysWired=false;
 const AM_FRAME_STEP=0.01, AM_FRAME_FINE=0.001, AM_FRAME_DEG=1, AM_FRAME_DEG_FINE=0.1, AM_FRAME_LIT=0xffffff;
 function amFrameReg(name,R){ amFrameRegs[name]=R; amFrameKeysOn(); }
+// 997 (5): before a picture — every registered box's handles to their size in the view now (R.fit; one without — as it was)
+function amFrameFitAll(){ for(const k in amFrameRegs){ const R=amFrameRegs[k]; if(R&&typeof R.fit==='function') R.fit(); } }
 // what a handle is, kept as words (the frame is drawn anew at every change, so the object itself does not last)
 function amFrameKind(h){ const u=(h&&h.userData)||{};
   if(u.center) return {center:true}; if(u.rot) return {rot:true, axis:u.axis}; if(u.axis!==undefined) return {axis:u.axis, sign:u.sign}; return null; }
@@ -890,7 +939,7 @@ function amCropKField(op,x,y,z){ let P=op._kp; if(!P||op._kq!==op.k){ P=op._kp=o
   let f=-Infinity; for(let i=0;i<P.length;i++){ const g=amCropF1(P[i],x,y,z); if(g>f) f=g; } return f; }
 // why a crop of a sheet cannot be read ('' — it can). Eli, 17/11: what is dropped is said, with its reason — not in silence
 function amCropWhy(K){ const n=(a,k)=>Array.isArray(a)&&a.length===k&&a.every(v=>typeof v==='number'&&isFinite(v));
-  if(!K||typeof K!=='object'||Array.isArray(K)) return 'אינו רשומה של קיצוץ';
+  if(!K||typeof K!=='object'||Array.isArray(K)) return 'אינו רשומה של הסתרה';
   if(!n(K.c,3)) return 'חסר המרכז (שלושה מספרים)';
   if(!n(K.h,3)) return 'חסר הגודל (שלושה מספרים)';
   if(!(K.h[0]>0&&K.h[1]>0&&K.h[2]>0)) return 'הגודל אינו חיובי';
@@ -900,7 +949,7 @@ function amCropWhy(K){ const n=(a,k)=>Array.isArray(a)&&a.length===k&&a.every(v=
 // a crop of the sheet, read: only a whole box is believed
 function amCropIn(K,i){ if(amCropWhy(K)) return null;
   const L=Math.hypot(K.q[0],K.q[1],K.q[2],K.q[3]);
-  return {id:(typeof K.id==='string'&&/^k[0-9]{1,6}$/.test(K.id))?K.id:('k'+(i+1)), name:String(K.name||('קיצוץ '+(i+1))),
+  return {id:(typeof K.id==='string'&&/^k[0-9]{1,6}$/.test(K.id))?K.id:('k'+(i+1)), name:String(K.name||('הסתרה '+(i+1))),
           c:K.c.map((v,j)=>v-amCropOrg[j]), h:K.h.map(Number), q:K.q.map(v=>v/L), out:K.out===true, off:K.off===true}; }
 // the list as the sheet and the server keep it
 function amCropsOut(){ const r=v=>Math.round(v*1000)/1000, rq=v=>Math.round(v*1e6)/1e6;
@@ -909,7 +958,7 @@ function amCropsOut(){ const r=v=>Math.round(v*1000)/1000, rq=v=>Math.round(v*1e
 function amCropsSet(list){
   amCrops.length=0; const seen=new Set();
   (Array.isArray(list)?list:[]).forEach((K,i)=>{ const c=amCropIn(K,i);
-    if(!c){ amCropBad.push('קיצוץ '+(i+1)+((K&&typeof K.name==='string'&&K.name)?' ("'+K.name+'")':'')+': '+amCropWhy(K)); return; }
+    if(!c){ amCropBad.push('הסתרה '+(i+1)+((K&&typeof K.name==='string'&&K.name)?' ("'+K.name+'")':'')+': '+amCropWhy(K)); return; }
     while(seen.has(c.id)) c.id='k'+(+c.id.slice(1)+1); seen.add(c.id); amCrops.push(c); });
   if(typeof amCropSel!=='undefined'){ amCropSel=-1; if(typeof amCropFrameShow==='function') amCropFrameShow(); }
   amCropTouch();
@@ -918,8 +967,8 @@ function amCropsSet(list){
 // what could not be read is said: which crops and why, and how many strokes lost their cut and what that means
 function amCropTellBad(){ if(!amCropBad.length&&!amCropBadK) return;
   const t=[], n=amCropBadK;
-  if(amCropBad.length) t.push('בגיליון נמצאו קיצוצי תצוגה שאינם תקינים, והם לא נטענו:\n'+amCropBad.map(s=>'• '+s).join('\n'));
-  if(n) t.push((n===1?'במשיכה אחת':'ב-'+n+' משיכות')+' נמצאו שורות של קיצוץ תצוגה שאינן תקינות (חסר מספר, או גודל שאינו חיובי). השורות האלה לא נטענו, ולכן '
+  if(amCropBad.length) t.push('בגיליון נמצאו הסתרות שאינן תקינות, והן לא נטענו:\n'+amCropBad.map(s=>'• '+s).join('\n'));
+  if(n) t.push((n===1?'במשיכה אחת':'ב-'+n+' משיכות')+' נמצאו שורות של הסתרה שאינן תקינות (חסר מספר, או גודל שאינו חיובי). השורות האלה לא נטענו, ולכן '
     +(n===1?'המשיכה נטענה':'המשיכות נטענו')+' בלי החיתוך שלהן: השטח עשוי לכלול גם את מה שהיה מוסתר בזמן הסימון.');
   amCropBad=[]; amCropBadK=0;
   if(typeof amTell==='function') amTell(t.join('\n\n')); }
@@ -1003,6 +1052,7 @@ function amCropMat(m){
 // every material under `root` — run before each picture while the work has (or had) crops, so what was made after a
 // crop was opened (a ring closed, a tape, a patch, a copy of a material) is hidden from its first frame
 function amCropSweep(root){
+  if(typeof amFrameFitAll==='function') amFrameFitAll();   // 997 (5): the handles of every box fitted to the view, before every picture
   if(!amCropLive||!root) return;
   root.traverse(o=>{ const mm=o.material; if(!mm) return;
     if(o.userData&&o.userData.amCropFree){ for(const m of (Array.isArray(mm)?mm:[mm])) if(m.userData) m.userData.amCropFree=true; return; }
@@ -1039,14 +1089,15 @@ function amCropRayOn(){
    811 (D1): a crop the hand closes (✕, Delete) is a step of the history where the screen keeps one (amHistHook) —
    Ctrl+Z brings it back in its place. */
 var amCropSel=-1, amCropFr=null, amCropDrag=null, amCropEdit=true, amCropSaveT=0, amCropFinger=false;
-const AM_CROP_LOOK={edge:0x2196F3, arc:0x90CAF9, spike:0x8a8272, rose:0x8a8272};
+// 997 (4), Eli 02/12: "הגוון האפור של הידיות לא מספיק בולט" — his choice: orange, with the frame's dark outline (AM_FRAME_LINE)
+const AM_CROP_LOOK={edge:0x2196F3, arc:0x90CAF9, spike:0xFF6D00, rose:0xFF6D00};
 function amCropChips(){
   const box=document.getElementById('chipsK'); if(!box) return; box.innerHTML='';
   const grp=document.getElementById('palCrop'); if(grp&&!amCropEdit) grp.style.display=amCrops.length?'':'none';
   amCrops.forEach((K,i)=>{
     const c=document.createElement('span'); c.className='chip crop'+(i===amCropSel?' on':''); c.style.setProperty('--c','#2196F3'); c.dataset.crop=K.id;
     const sw=document.createElement('i'); sw.className='sw'; c.appendChild(sw);
-    if(amCropEdit){ const inp=document.createElement('input'); inp.value=K.name; inp.placeholder='שם הקיצוץ';
+    if(amCropEdit){ const inp=document.createElement('input'); inp.value=K.name; inp.placeholder='שם ההסתרה';
       inp.onchange=()=>{ K.name=inp.value; amCropChanged(); }; inp.onclick=e=>e.stopPropagation(); c.appendChild(inp);
       const io=document.createElement('button'); io.className='cropio'; io.textContent=K.out?'בחוץ':'פנים';
       io.title=K.out?'מוסתר מה שמחוץ לתיבה. לחיצה: להסתיר את מה שבתוכה':'מוסתר מה שבתוך התיבה. לחיצה: להסתיר את מה שמחוצה לה';
@@ -1054,9 +1105,9 @@ function amCropChips(){
     else { const nm=document.createElement('span'); nm.textContent=K.name; nm.style.fontSize='12px'; c.appendChild(nm); }
     if(K.off) c.style.opacity='0.45';
     const eye=document.createElement('i'); eye.className='eye'+(K.off?'':' off'); eye.textContent='👁';   // open — the model is whole
-    eye.title=K.off?'הקיצוץ כבוי: המודל מוצג שלם. לחיצה: להסתיר שוב':'הקיצוץ מסתיר. לחיצה: להציג את המודל שלם';
+    eye.title=K.off?'ההסתרה כבויה: המודל מוצג שלם. לחיצה: להסתיר שוב':'ההסתרה פעילה. לחיצה: להציג את המודל שלם';
     eye.onclick=e=>{ e.stopPropagation(); K.off=!K.off; amCropChanged(); }; c.appendChild(eye);
-    if(amCropEdit){ const x=document.createElement('i'); x.className='del'; x.textContent='✕'; x.title='סגירת הקיצוץ: המודל חוזר להיות שלם';
+    if(amCropEdit){ const x=document.createElement('i'); x.className='del'; x.textContent='✕'; x.title='סגירת ההסתרה: המודל חוזר להיות שלם';
       x.onclick=e=>{ e.stopPropagation(); amCropCloseH(i); }; c.appendChild(x);
       c.onclick=()=>amCropPick(i===amCropSel?-1:i); }
     box.appendChild(c); }); }
@@ -1078,8 +1129,8 @@ function amCropListSet(json){ amCrops.length=0; for(const K of JSON.parse(json))
 // a new crop: a box around the middle of the view, hiding its inside, chosen (its handles shown)
 function amCropAdd(c,half){
   let n=1; while(amCrops.some(K=>K.id==='k'+n)) n++;
-  let m=1; while(amCrops.some(K=>K.name==='קיצוץ '+m)) m++;
-  amCrops.push({id:'k'+n, name:'קיצוץ '+m, c:[c.x,c.y,c.z], h:[half,half,half], q:[0,0,0,1], out:false});
+  let m=1; while(amCrops.some(K=>K.name==='הסתרה '+m)) m++;
+  amCrops.push({id:'k'+n, name:'הסתרה '+m, c:[c.x,c.y,c.z], h:[half,half,half], q:[0,0,0,1], out:false});
   amCropPick(amCrops.length-1); amCropChanged(); return amCrops[amCrops.length-1]; }
 function amCropClose(i){ if(!amCrops[i]) return; amCrops.splice(i,1);
   amCropSel=(amCropSel===i)?-1:(amCropSel>i?amCropSel-1:amCropSel); amCropFrameShow(); amCropChanged(); }
@@ -1087,7 +1138,7 @@ function amCropClose(i){ if(!amCrops[i]) return; amCrops.splice(i,1);
 function amCropCloseH(i){ const K=amCrops[i]; if(!K) return;
   const rec={i:i, K:JSON.parse(JSON.stringify(K))};
   amCropClose(i); amCropHistBase();                 // 812: the close is its own step, not a change of the list
-  if(typeof amHistHook==='function'){ amHistHook(['K-',rec]); amHintSay('הקיצוץ "'+(K.name||'')+'" נסגר — Ctrl+Z מחזיר'); } }
+  if(typeof amHistHook==='function'){ amHistHook(['K-',rec]); amHintSay('ההסתרה "'+(K.name||'')+'" נסגרה — Ctrl+Z מחזיר'); } }
 function amCropRestore(rec){ if(amCrops.some(K=>K.id===rec.K.id)) return;
   amCrops.splice(Math.min(rec.i,amCrops.length),0,JSON.parse(JSON.stringify(rec.K)));
   amCropFrameShow(); amCropChips(); amCropChanged(); amCropHistBase(); }
@@ -1115,18 +1166,20 @@ function amCropFrameShow(){
   const K=amCrops[amCropSel]; if(!K||!amCropEdit||typeof scene==='undefined') return;
   const box={c:new THREE.Vector3(K.c[0],K.c[1],K.c[2]), h:new THREE.Vector3(K.h[0],K.h[1],K.h[2]), q:new THREE.Quaternion(K.q[0],K.q[1],K.q[2],K.q[3])};
   const size=amCropSize();
-  const F=amFrameGroup(box,size,[0,1,2],AM_CROP_LOOK);
+  const F=amFrameGroup(box,size,[0,1,2],AM_CROP_LOOK,amFrameHsize(box,camera,amCropFinger));   // 997 (5): relative to the box
   F.group.traverse(o=>{ o.userData=Object.assign(o.userData||{},{amCropFree:true}); if(o.material&&o.material.userData) o.material.userData.amCropFree=true; });
   scene.add(F.group); amCropFr={group:F.group, handles:F.handles, box:box, size:size, K:K};
   if(typeof amFrameReg==='function'){ amCropRegOnce(); amFrameLight('crop'); } }
 // 739 (5ה): Shift+arrow on the chosen handle — one step is a drag that begins and ends at once
 function amCropRegOnce(){ if(amFrameRegs.crop) return;
   amFrameReg('crop',{box:()=>amCropFr?amCropFr.box:null, handles:()=>amCropFr?amCropFr.handles:[], minH:0,
+    fit:()=>{ if(amCropFr) amFrameFit(amCropFr.group,amFrameHsize(amCropFr.box,camera,amCropFinger)); },
     apply:fn=>{ const F=amCropFr; if(!F||!fn(F.box)) return; const K=F.K;
       K.c=[F.box.c.x,F.box.c.y,F.box.c.z]; K.h=[F.box.h.x,F.box.h.y,F.box.h.z]; K.q=[F.box.q.x,F.box.q.y,F.box.q.z,F.box.q.w];
       amCropMaskC=null; amCropRev++; amCropPrepd=null; amCropPack(); amCropFrameShow(); if(typeof amCropAfter==='function') amCropAfter();
       amCropChanged(); if(typeof invalidate==='function') invalidate(); }}); }
-// the handles' size: a part of what the view holds (the screen says how far its eye is — amCropDist)
+// the drag's size (its smallest half-size, the turning ring): a part of what the view holds (the screen says how far its eye
+// is — amCropDist). 997 (5): what the handles look like is amFrameHsize — relative to the box
 function amCropSize(){ let s=Math.max(1e-3,((typeof amCropDist==='function')?amCropDist():1)*0.4);
   // a finger: the spike (0.085 of the size) at least 44 pixels where the box is — the screen says how long a pixel is there
   if(amCropFinger&&typeof amCropWpp==='function'){ const w=amCropWpp(); if(w>0&&isFinite(w)) s=Math.max(s,44*w/0.085); }
@@ -1138,12 +1191,14 @@ function amCropPress(ray){
   if(!amCropFr) return false;
   const h=amFrameHit(ray,amCropFr.handles); if(!h) return false;
   amCropDrag=amFrameStart(h,ray,camera,amCropFr.box,scene,amCropFr.size,AM_CROP_LOOK);
+  { const p=new THREE.Vector3(); if(amFrameAt(amCropDrag,ray,p)) amCropDrag.last=p; }   // 997 (4א): where the drag is held now
   if(typeof amFrameChoose==='function') amFrameChoose('crop',h);   // 739 (5ה): the handle pressed is the chosen one
   if(amCropDrag.ring){ amCropDrag.ring.userData.amCropFree=true; amCropDrag.ring.material.userData.amCropFree=true; }
   return true; }
 function amCropMove(ray){
   if(!amCropDrag||!amCropFr) return;
   const F=amCropFr, K=F.K;
+  { const p=new THREE.Vector3(); if(amFrameAt(amCropDrag,ray,p)) amCropDrag.last=p; }   // 997 (4א)
   amFrameMove(amCropDrag,ray,F.box,F.size,()=>{
     K.c=[F.box.c.x,F.box.c.y,F.box.c.z]; K.h=[F.box.h.x,F.box.h.y,F.box.h.z]; K.q=[F.box.q.x,F.box.q.y,F.box.q.z,F.box.q.w];
     amCropMaskC=null;
@@ -1155,6 +1210,41 @@ function amCropLift(){
   if(!amCropDrag) return false;
   if(amCropDrag.ring&&amCropDrag.ring.parent) amCropDrag.ring.parent.remove(amCropDrag.ring);
   amCropDrag=null; amCropFrameShow(); amCropChanged(); return true; }
+/* 997 (4), Eli 02/12: "גלגלת לכיווץ וניפוח תעבוד ביחד עם עוד מקש". (א) A plain wheel during a handle drag zooms only: the
+   drag is laid again on the zoomed view (amFrameRebase), so the box does not move — before, the still pointer met the
+   drag's plane elsewhere after the zoom and the face jumped. (ב) Shift+wheel on the chosen crop (its handles shown, no
+   drag): a chosen face's spike — that face moves along its axis, 1 cm a notch (1 mm with Ctrl), as Shift+arrow; else the
+   whole box grows or shrinks about its centre, 5% a notch (1% with Ctrl). Away from the hand grows. Chromium hands a Shift
+   wheel over as deltaX. Ctrl+wheel alone stays out: it is a touchpad's pinch. */
+const AM_CROP_WHEEL_K=0.05, AM_CROP_WHEEL_FINE=0.01, AM_CROP_HMIN=1e-4;
+// one wheel event in notches (a mouse notch 100 px = 1; a touchpad's small deltas, a part of one), signed, at most 3
+function amCropNotches(e){ const d=e.deltaY||e.deltaX; if(!d) return 0;
+  const per=e.deltaMode===1?3:(e.deltaMode===2?1:100);
+  return Math.sign(d)*Math.min(3,Math.max(0.1,Math.abs(d)/per)); }
+function amCropShiftWheel(e){
+  if(!e.shiftKey||e.altKey||e.metaKey||!amCropFr||amCropDrag||!amCropEdit) return false;
+  const R=(typeof amFrameRegs!=='undefined')?amFrameRegs.crop:null; if(!R) return false;
+  const n=-amCropNotches(e); if(!n) return false;
+  const fine=!!e.ctrlKey, k=(amFrameSel&&amFrameSel.reg==='crop')?amFrameSel.k:null;
+  R.apply(box=>{
+    if(k&&!k.rot&&!k.center&&k.axis!==undefined){
+      const dirW=AXV[k.axis].clone().applyQuaternion(box.q).normalize().multiplyScalar(k.sign);
+      const h0=box.h.getComponent(k.axis), nh=Math.max(AM_CROP_HMIN,h0+n*(fine?AM_FRAME_FINE:AM_FRAME_STEP)/2), grow=nh-h0;
+      if(!grow) return false;
+      box.h.setComponent(k.axis,nh); box.c.addScaledVector(dirW,grow); return true; }
+    const f=Math.pow(1+(fine?AM_CROP_WHEEL_FINE:AM_CROP_WHEEL_K),n);
+    box.h.set(Math.max(AM_CROP_HMIN,box.h.x*f),Math.max(AM_CROP_HMIN,box.h.y*f),Math.max(AM_CROP_HMIN,box.h.z*f)); return true; });
+  return true; }
+// (א): zoom() moves the view. During a crop's drag the drag is re-anchored after it: the point it is held by (D.last, from
+// the press and every move) keeps its place on the screen — read from the point itself, not from the wheel event, whose
+// clientX/Y are whole pixels while a pointer's are not
+function amCropWheelZoom(zoom){
+  const D=amCropDrag, F=amCropFr; if(!D||!F||!D.last){ zoom(); return; }
+  const n=D.last.clone().project(camera);
+  zoom(); camera.updateMatrixWorld();
+  const rc=amCropWheelZoom.rc||(amCropWheelZoom.rc=new THREE.Raycaster()), b=new THREE.Vector3();
+  rc.setFromCamera(new THREE.Vector2(n.x,n.y),camera);
+  if(amFrameAt(D,rc,b)){ amFrameRebase(D,F.box,D.last,b); D.last=b; } }
 // 557 (Eli, Arena_Ashdod at 98%: "במקום בניה הדרגתית של השקיפות אני מקבל הרבה פעמים אזורים שקופים ואזורים אטומים"; "לפי ההמלצה"):
 // the model below 100% drawn as TWO layers. See-through with no depth (265) blends the surfaces along a ray in the order of the
 // file, not of distance — at 98% the last drawn of the roof, its underside or the stand below wins, in patches with straight
