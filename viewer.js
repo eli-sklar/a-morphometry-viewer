@@ -705,11 +705,12 @@ function amFrameGroup(box,size,rotAxes,look,hsize){
     const stem=new THREE.Mesh(new THREE.CylinderGeometry(hs*0.09,hs*0.09,al*0.7,10),
       new THREE.MeshBasicMaterial({color:rose,depthTest:false,transparent:true,opacity:0.85}));
     { const t=ow*AM_FRAME_LINE_THIN; shell(stem,new THREE.CylinderGeometry(hs*0.09+t,hs*0.09+t,al*0.7,10)); }
+    /* 997: drawn after its outline (998), as the spikes and arcs are - else the dark shell covers it */ stem.renderOrder=999;
     stem.quaternion.setFromUnitVectors(up,dir);stem.position.copy(dir.clone().multiplyScalar(al*0.35));cg.add(stem);
     const head=new THREE.Mesh(concaveSpike(al*0.5,hs*0.30),
       new THREE.MeshBasicMaterial({color:rose,depthTest:false,transparent:true,opacity:0.95,side:SIDE}));
     { const t=ow*AM_FRAME_LINE_THIN; shell(head,concaveSpike(al*0.5+2*t,hs*0.30+t),-t); }
-    head.quaternion.setFromUnitVectors(up,dir);head.position.copy(dir.clone().multiplyScalar(al*0.72));cg.add(head);
+    head.renderOrder=999; head.quaternion.setFromUnitVectors(up,dir);head.position.copy(dir.clone().multiplyScalar(al*0.72));cg.add(head);
   }
   const grab=new THREE.Mesh(new THREE.SphereGeometry(hs*0.95,12,10),
     new THREE.MeshBasicMaterial({visible:false}));grab.userData={center:true};cg.add(grab);handles.push(grab);
