@@ -3225,11 +3225,13 @@ mat.onBeforeCompile=sh=>{
     for(let i=0;i<order.length;i++){ const T=order[i]; if(!T.ops) T.ops=[];
       if(amCutJob&&amCutJob.gen) amCutJob.T=T;
       const sg=amSOfG(T); while(!sg.next().done) yield i/order.length;
+      if(typeof amLineFrom==='function'&&amLineFrom(T)) continue;   // 1069 (5): the measure screen at its open — the line kept, when it is of the same marks and acts
       const g=amMarkFullG(T); let r=g.next(); while(!r.done){ yield (i+(+r.value||0))/order.length; r=g.next(); } }
     colAttr.needsUpdate=true; flatAttr.needsUpdate=true; desAttr.needsUpdate=true;
     yield 1; amMarkDraw(); yield 1;
     if(amCutJob&&amCutJob.gen) amCutJob=null;   // the area is counted below, and no longer "…"
     amCutLocal=false;   // 706ב: every layer is as a reopen would cut it
+    if(typeof amLineSend==='function') amLineSend();   // 1069 (5): and that line to the computer, for the next open
     updateArea(); invalidate();
   }
   function amMarkAll(){
@@ -5744,7 +5746,9 @@ float amStippleA(float a, float lvl){
   // null-safe: a paint outside an open stroke still mutates, just without history
   const recH=(ti,f)=>{const k=ti*N+f;
     if(curT&&!curT.has(k)){curT.add(k);curDiff.push([ti,f,types[ti].manual[f]]);}};
-  function commitH(){if(curDiff&&curDiff.length){undoStack.push(curDiff);redoStack.length=0;markUnexported(true);}curDiff=null;curT=null;updateHB();}
+  // 1069: in the measure screen, a person's brush stroke goes to the computer as a change (amSrvStep) and not as the whole sheet; elsewhere —
+  // the iPad, or a step that is not such a stroke — the work is marked changed, as before
+  function commitH(){if(curDiff&&curDiff.length){undoStack.push(curDiff);redoStack.length=0;if(!(typeof amSrvStep==='function'&&amSrvStep(curDiff)))markUnexported(true);}curDiff=null;curT=null;updateHB();}
   // export-reminder anchor (decision 19): unexported marks must be VISIBLE —
   // with non-technical users the export is the step that gets forgotten
   function markUnexported(on){
