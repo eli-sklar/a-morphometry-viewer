@@ -7026,6 +7026,7 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
   // volLayers holds each volume layer's name, colour and closure method
   // (decision 142); dropping it would leave records pointing at nothing.
   let VOL_LAYERS=[], VOL_MARK=null;      // 644: VOL_MARK - a volume marking the sheet brought, carried on
+  let AM_XP=null;                        // 1069 (7א): the export point the sheet came from (its _xp) — carried back to the computer
   /* ---- sheet export: field-for-field the desktop getSheet(withDerived=true) --- */
   // 677: a layer's probabilities as the sheet carries them — uint16 a sub-face (round(p * 65535)), base64; kept with the
   // array it was made from, so the autosave encodes a layer once a learning
@@ -7152,7 +7153,8 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
                r.pc?{pieces:[...r.pc].map(([f,b])=>[f].concat(b))}:{})),
              // 433: no smoothed marking apart from the brush's — the brush's marking and the layer's level (sm) are all
              saved:new Date().toISOString(),
-             jobId:H.jobId, exportedBy:H.exportedBy};   // the iPad's identity fields, now on every sheet
+             jobId:H.jobId, exportedBy:H.exportedBy,   // the iPad's identity fields, now on every sheet
+             ...(H.xp?{_xp:H.xp}:{})};   // 1069 (7א): the export point an iPad's sheet came from — the computer compares against it
     // 721: a stroke cut by a display crop (op.k) needs reader 14 — an older one would give it back what was cut
     if(types.some(T=>(T.ops||[]).some(q=>q.t==='balls'&&q.k))) o.minReader=Math.max(o.minReader,14);
     if(withDerived){
@@ -7182,7 +7184,7 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
     return o;
   }
   // 644: the iPad has no volume brush — a volume marking the sheet brought is carried on as it came, never dropped
-  function amSheetHost(){ return {cnt:CNT?b64u8(CNT):null, volLayers:VOL_LAYERS, volMark:VOL_MARK, jobId:AM.jobId, exportedBy:'A-morphometry iPad'}; }   // 349: the product's own fields for the shared getSheet
+  function amSheetHost(){ return {cnt:CNT?b64u8(CNT):null, volLayers:VOL_LAYERS, volMark:VOL_MARK, jobId:AM.jobId, exportedBy:'A-morphometry iPad', xp:AM_XP}; }   // 349: the product's own fields for the shared getSheet
   $('mExport').onclick=async()=>{
     await new Promise(res=>amCutFresh(res));   // 555: the sheet with the line waits for the cut · 706ב: the whole cut — the sheet goes to a report
     const sheet=getSheet(true);
@@ -8176,6 +8178,7 @@ const amPal=(function(){
     VOL_LAYERS = Array.isArray(sh.volLayers) ? sh.volLayers : [];
     amCropsSet(sh.viewCrops);   // 721: the work's display crops — kept, and written back with the sheet
     VOL_MARK = (sh.volMark && typeof sh.volMark === 'object') ? sh.volMark : null;      // 644: carried, as it came
+    AM_XP = (typeof sh._xp === 'string') ? sh._xp : null;     // 1069 (7א): the export point, carried as it came
     for(const L of [...lines]) delLine(L);
     for(const m of [...xmarks]) delX(m);
     lenTypes.length=0; activeL=-1;
