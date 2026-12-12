@@ -4118,7 +4118,7 @@ mat.onBeforeCompile=sh=>{
     const hitPt=rulPointAt(e);
     if(hitPt){                                   // continue from a point already placed
       if(rulLast!==null && rulLast!==hitPt.id){ const g={t:tid,a:rulLast,b:hitPt.id}; rulSegs.push(g); amRulChain.segs.push([rulSegs.length-1,g]); }
-      rulLast=hitPt.id; rulRebuild(); return;
+      rulLast=hitPt.id; rulRebuild(); markUnexported(true); return;   // 1069r: a segment to a point placed — a change too
     }
     const r=el.getBoundingClientRect();
     const ndc=new THREE.Vector2(((e.clientX-r.left)/r.width)*2-1,
@@ -4130,6 +4130,7 @@ mat.onBeforeCompile=sh=>{
     rulPts.push(q); amRulChain.pts.push([rulPts.length-1,q]);
     if(rulLast!==null){ const g={t:tid,a:rulLast,b:q.id}; rulSegs.push(g); amRulChain.segs.push([rulSegs.length-1,g]); }
     rulLast=q.id; rulRebuild();
+    markUnexported(true);                        // 1069r: a point is a change of the work now, before its chain is a step
   }
   function rulEnd(){ if(rulLast!==null){ rulLast=null; invalidate(); } amRulCommit(); amPtRedo.length=0; }
   function rulAsk(run,onRun,onPoint){
