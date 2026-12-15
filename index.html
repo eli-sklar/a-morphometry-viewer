@@ -43,6 +43,25 @@
      sideways — at 1536 CSS pixels (Eli's screen) the first crop broke the zone row into a third line */
   #chipsK{display:inline-flex;max-width:160px;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;scrollbar-color:#6b5a33 transparent}
   #chipsK .chip{flex:0 0 auto}
+  #chipsKMore{font-size:11px;padding:1px 6px;white-space:nowrap;color:#90CAF9;border-color:#2196F3}   /* 1118: more crops than the row holds */
+  /* 1132 (Eli, 15/12): a slim chip, where a whole one does not fit (amCropFit) — inside/outside a small sign (a full square in
+     its frame; a full frame, empty inside), the name about eight letters; while it is edited it takes the whole chip */
+  #chipsK .cropio>i{display:none;width:11px;height:11px;border:1px solid currentColor;padding:2px;background:currentColor content-box}
+  #chipsK .cropio.out>i{border-width:3px;padding:0;background:none}
+  #chipsK.slim .chip{gap:3px;padding:3px 4px}
+  #chipsK.slim .chip input{width:58px;overflow:hidden;text-overflow:ellipsis}
+  #chipsK.slim .chip .cropio{display:inline-flex;align-items:center;padding:5px;margin:0;box-shadow:none}
+  #chipsK.slim .chip .cropio>span{display:none}
+  #chipsK.slim .chip .cropio>i{display:block}
+  #chipsK.slim .chip .eye,#chipsK.slim .chip .del{margin-inline-start:2px}
+  #chipsK.slim+#chipsKMore{font-size:11px;padding:1px 6px}   /* its own size, which #bar button takes from it */
+  #chipsK.slim .chip.naming>:not(input){display:none}
+  #chipsK.slim .chip.naming input{flex:1 1 auto;width:0;text-overflow:clip}
+  /* 1119 (Eli): up and down in walking — held; on the right, in the upper third of the model (placed by the code, beside the tools) */
+  #walkUD{position:fixed;z-index:6;display:flex;flex-direction:column;gap:10px;touch-action:none}
+  #walkUD button{width:58px;height:58px;padding:0;display:flex;align-items:center;justify-content:center;background:rgba(17,15,12,.92);border:1px solid #6b5a33;box-shadow:0 2px 8px #0007;touch-action:none}
+  #walkUD button .ic{width:30px;height:30px;margin:0}
+  #walkUD button.on{background:#3a2f16;outline:2px solid var(--amber);color:#fff}
   #side .sep{height:4px}
   /* the side bar now holds the brush too: below the bar, scrolling if it must — and (334)
      in the middle of the room between the bar (190 px) and the bottom (12 px), as on the
@@ -85,8 +104,11 @@
         font-size:12px;width:70px;text-align:right;outline:none}
   .chip b{font-variant-numeric:tabular-nums;font-size:12px;color:var(--c,#38b000);font-weight:600}
   .chip .u{font-size:10px;opacity:.6}
+  /* 1117 (Eli, 14/12): the eye is a drawing in line, the same on every device (the character was drawn by each system's own font); a hidden layer gets the eye struck through */
+  .eye{display:inline-block;width:1.35em;height:1em;vertical-align:-.15em;background-color:currentColor;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.4 12c2.4-4 5.6-6 9.6-6s7.2 2 9.6 6c-2.4 4-5.6 6-9.6 6s-7.2-2-9.6-6z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3Ccircle cx='12' cy='12' r='1.1' fill='black' stroke='none'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.4 12c2.4-4 5.6-6 9.6-6s7.2 2 9.6 6c-2.4 4-5.6 6-9.6 6s-7.2-2-9.6-6z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3Ccircle cx='12' cy='12' r='1.1' fill='black' stroke='none'/%3E%3C/svg%3E") center/contain no-repeat}
+  .eye.off{-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.4 12c2.4-4 5.6-6 9.6-6s7.2 2 9.6 6c-2.4 4-5.6 6-9.6 6s-7.2-2-9.6-6z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3Cpath d='M4 20.5 20 3.5'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.4 12c2.4-4 5.6-6 9.6-6s7.2 2 9.6 6c-2.4 4-5.6 6-9.6 6s-7.2-2-9.6-6z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3Cpath d='M4 20.5 20 3.5'/%3E%3C/svg%3E")}
   .chip .eye{font-style:normal;margin-inline-start:4px;cursor:pointer;font-size:13px;line-height:1}
-  .chip .eye.off{opacity:.3;filter:grayscale(1)}
+  .chip .eye.off{opacity:.55}
   .chip .find{font-style:normal;margin-inline-start:4px;cursor:pointer;font-size:13px;line-height:1;opacity:.7}   /* 815 */
   .chip .lab{font-style:normal;font-weight:700;font-size:11px;margin-inline-start:4px;cursor:pointer;color:var(--c,#b8934a)}
   .chip .lab.off{opacity:.35}
@@ -101,10 +123,9 @@
   #ver{color:#5c5342;font-size:12px}
   /* 721: the display crop's chips */
   #chipsK .chip.on{border-color:#2196F3;box-shadow:0 0 0 1px #2196F3 inset}
-  #chipsK .chip .sw{background:#2196F3}
   #chipsK .chip .cropio{font-size:12px;padding:3px 8px;background:transparent;border:1px solid #2196F3;color:#90CAF9;border-radius:3px}
   #chipsK .chip .eye{font-style:normal;font-size:15px;line-height:1;padding:0 3px}
-  #chipsK .chip .eye.off{opacity:.3;filter:grayscale(1)}
+  #chipsK .chip .eye.off{opacity:.55}
   #chipsK .chip .find{font-size:15px;padding:0 3px}
   #chipsK .chip .del{font-style:normal;font-size:14px;opacity:.6;padding:0 3px}
 </style>
@@ -123,7 +144,7 @@
   </div>
   <div id="ready" style="font-size:13px;color:#8a7f68">בודק מוכנות לשטח…</div>
   <div id="err"></div>
-  <div id="ver">גרסה 81</div>
+  <div id="ver">גרסה 82</div>
   <input id="file" type="file" style="display:none">
 </div>
 <div id="bar" style="display:none">
@@ -132,7 +153,7 @@
        beside the hand, as on the desktop. A control relevant only now and then keeps its
        place empty when it is not (class slot). -->
   <div class="zrow">
-    <div class="zone"><div class="zt">תצוגה</div><div class="zi"><button id="fit"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M12 2.2v6.4"/><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M9.4 8.6h5.2l-.6 2.2c1 .6 1.6 1.6 1.6 2.8 0 2.6-2.6 5.6-3.6 8.2-1-2.6-3.6-5.6-3.6-8.2 0-1.2.6-2.2 1.6-2.8z"/><circle fill="currentColor" stroke="none" cx="12" cy="2.4" r="1.1"/></svg>מרכוז</button><button id="walkF" title="החזקה הולכת קדימה, אל מרכז המסך — בלי לשנות את הזום, גם דרך קירות">▲ קדימה</button><button id="walkB" title="החזקה הולכת אחורה, ממרכז המסך">▼ אחורה</button><span class="zsep"></span><label title="שקיפות המודל עצמו, כולל משטחי סגירת החורים. 100% = אטום. שימושי כדי לראות דרך המשטח הקרוב אל זה שמנגד. תצוגה בלבד — לא נשמר בגיליון.">שקיפות המודל</label><input id="clear" type="range" min="0" max="100" value="100" style="width:90px"><span id="clearV" class="val">100%</span><span class="zsep"></span><label title="שקיפות התחום הכתום. תצוגה בלבד — לא נשמר בגיליון.">שקיפות כתום</label><input id="roiop" type="range" min="0" max="100" value="100"><span id="roiopV" class="val">100%</span><span class="zsep"></span><span id="palCrop"><span id="chipsK"></span><button id="addCrop" title="מסתיר חלק מהמודל בתוך תיבה, או מחוצה לה, כדי לראות את מה שמאחוריו ולסמן עליו. שום דבר לא נמחק, ומה שמוסתר מוגן מהסימון. גרירת הידיות באצבע או בעט מסתירה מיד; נגיעה בשבב מציגה או מסירה את הידיות.">＋ הסתרה</button></span></div></div>
+    <div class="zone"><div class="zt">תצוגה</div><div class="zi"><button id="fit"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M12 2.2v6.4"/><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M9.4 8.6h5.2l-.6 2.2c1 .6 1.6 1.6 1.6 2.8 0 2.6-2.6 5.6-3.6 8.2-1-2.6-3.6-5.6-3.6-8.2 0-1.2.6-2.2 1.6-2.8z"/><circle fill="currentColor" stroke="none" cx="12" cy="2.4" r="1.1"/></svg>מרכוז</button><button id="walkF" title="החזקה הולכת קדימה, אל מרכז המסך — בלי לשנות את הזום, גם דרך קירות">▲ קדימה</button><button id="walkB" title="החזקה הולכת אחורה, ממרכז המסך">▼ אחורה</button><button id="walkMode" title="הליכה: אגודל בצד שמאל הולך, אגודל בצד ימין מסובב את המבט במקום, ונגיעה כפולה מעבירה למקום. העט ממשיך לסמן. נגיעה נוספת מחזירה לסיבוב סביב נקודה."><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="7.6" cy="12.6" rx="2.5" ry="3.7"/><ellipse cx="7.7" cy="19.4" rx="1.8" ry="1.7"/><ellipse cx="16.2" cy="5.8" rx="2.5" ry="3.7"/><ellipse cx="16.3" cy="12.6" rx="1.8" ry="1.7"/></g></svg>הליכה</button><button id="walkBack" style="display:none" title="חזרה למקום ולמבט שלפני המעבר או ההליכה האחרונים">↶ למקום הקודם</button><span class="zsep"></span><label title="שקיפות המודל עצמו, כולל משטחי סגירת החורים. 100% = אטום. שימושי כדי לראות דרך המשטח הקרוב אל זה שמנגד. תצוגה בלבד — לא נשמר בגיליון.">שקיפות המודל</label><input id="clear" type="range" min="0" max="100" value="100" style="width:90px"><span id="clearV" class="val">100%</span><span class="zsep"></span><label title="שקיפות התחום הכתום. תצוגה בלבד — לא נשמר בגיליון.">שקיפות כתום</label><input id="roiop" type="range" min="0" max="100" value="100"><span id="roiopV" class="val">100%</span><span class="zsep"></span><span id="palCrop"><span id="chipsK"></span><button id="chipsKMore" style="display:none" title="יש עוד הסתרות שלא נכנסות בשורה. לחיצה: להציג את הבאה">עוד</button><button id="addCrop" title="מסתיר חלק מהמודל בתוך תיבה, או מחוצה לה, כדי לראות את מה שמאחוריו ולסמן עליו. שום דבר לא נמחק, ומה שמוסתר מוגן מהסימון. גרירת הידיות באצבע או בעט מסתירה מיד; נגיעה בשבב מציגה או מסירה את הידיות.">＋ הסתרה</button></span></div></div>
     <div class="zone"><div class="zt">זיהוי אוטומטי</div><div class="zi"><label>סף ההבחנה</label><input id="thr" type="range" min="0" max="1000" value="500"><span id="thrV" class="val">0.500</span></div></div>
     <div class="zone"><div class="zt">השכבה הנבחרת</div><div class="zi"><label title="שקיפות השכבה הפעילה: שטח, פוליגון, סרט מדידה, מונה או סרגל. נשמרת בגיליון.">שקיפות הסוג</label><input id="repop" type="range" min="0" max="100" value="75"><span id="repopV" class="val">75%</span><span class="slot"><label title="מראה הסימון: 0 = שטוח ונקי · 100% = מרקם מלא. חל על השטחים, על סרטי המדידה ועל סמני המונים, בכל המסכים ובדוח.">עיצוב</label><input id="design" type="range" min="0" max="100" value="0"><span id="designV" class="val">0%</span></span></div></div>
     <div class="zone"><div class="zt">קובץ</div><div class="zi"><button id="mExport" style="width:146px;background:#0d47a1;color:#fff;border-color:#0d47a1">ייצוא גיליון</button><button id="mImport" style="background:#0d47a1;color:#fff;border-color:#0d47a1">טעינת גיליון</button><button id="mFull">מסך מלא</button></div></div>
@@ -211,6 +232,7 @@
   <button id="auto"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" d="M13.4 6.4c2.6.9 3.8 3.1 3.2 5.4-.6 2.4.3 3.9-1.3 5.1-1.7 1.3-4.6.5-6.6-.2-2.2-.7-4-.3-4.9-2.2-.9-1.9.6-3.9 1.4-5.7.9-2.1 3-3.8 5.4-3.8 1.3 0 2 .6 2.8 1.4z"/><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="m2.6 3 5.1 6.1M7.7 9.1l5.7-2.7"/><circle fill="currentColor" stroke="none" cx="2.6" cy="3" r="1.4"/><circle fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" cx="7.7" cy="9.1" r="1.2"/><circle fill="currentColor" stroke="none" cx="13.4" cy="6.4" r="1.1"/></svg> למידת הסימונים והשלמה</button>
 </div>
 <canvas id="cv"></canvas>
+<div id="walkUD" style="display:none"><button id="walkUp" title="לעלות: להחזיק. הגובה מפסיק ללכת אחרי הרצפה עד הנגיעה הבאה בג'ויסטיק או עד לחיצה כפולה."><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" d="M12 5.5 19.5 18h-15z"/></svg></button><button id="walkDn" title="לרדת: להחזיק. הגובה מפסיק ללכת אחרי הרצפה עד הנגיעה הבאה בג'ויסטיק או עד לחיצה כפולה."><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" d="M12 18.5 19.5 6h-15z"/></svg></button></div>
 <script src="three.min.js"></script>
 <script src="three-mesh-bvh.js"></script>
 <script src="viewer.js"></script>

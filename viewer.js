@@ -504,7 +504,7 @@ function amAboutMount(btn,ver){
 }
 // 536 (14/10): viewer.js carries its own version — the page's number (#ver) is index.html's, and the two could part in a
 // cache; the About line shows both ("גרסה 47 · קוד 47"), so a gap shows at once
-const VIEWER_JS_VER=81;
+const VIEWER_JS_VER=82;
 amAboutMount($('logoBtn'),{what:'צפיין האייפד',version:((($('ver')||{}).textContent||'').replace(/[^0-9.]+/g,'')||'?')+' · קוד '+VIEWER_JS_VER});
 /* 520 (Eli, 13/10: "המקלדת חזרה להיות הקטנה (ומעצבנת)" — the notes app's is the large one, a reverse pinch does not help, no
    keyboard is paired, a fresh start keeps it small): a TEMPORARY keyboard check, opened from the About box only (453's
@@ -641,7 +641,9 @@ function boxEdges(h,size,col){   // 721: col — the edges' colour (the display 
 // 997 (4), Eli 02/12: "כתום עם מסגרת כהה" — the outline dark slate on every frame (each keeps its own fills); its width a
 // part of hs, and a part of that on the centre's thin arrows (AM_FRAME_LINE_THIN) so it does not swallow their colour
 const AM_FRAME_LINE=0x263238, AM_FRAME_LINE_W=0.07, AM_FRAME_LINE_THIN=0.4;
-function amFrameGroup(box,size,rotAxes,look,hsize){
+// The iPad crop fix (3ב, 14/12): `fat` (a finger) — each face's spike gets an invisible grab ball along it, as the arcs
+// have: the spike narrows to its tip and, seen along its axis, is a small disc. None — the frame as before (the mouse)
+function amFrameGroup(box,size,rotAxes,look,hsize,fat){
   const group=new THREE.Group(),handles=[];
   group.position.copy(box.c);group.quaternion.copy(box.q);
   group.add(boxEdges(box.h,size,look?look.edge:undefined));
@@ -665,6 +667,11 @@ function amFrameGroup(box,size,rotAxes,look,hsize){
     const dir=AXV[axis].clone().multiplyScalar(sign);
     spike.quaternion.setFromUnitVectors(up,dir);spike.position.copy(p);
     spike.renderOrder=999;spike.userData={axis,sign,amH:true};group.add(spike);handles.push(spike);
+    if(fat){ // its centre on the spike's middle, laid in the spike's own frame — scaled with it about the face (amFrameFit)
+      const g=new THREE.SphereGeometry(hs*0.85,8,6); g.translate(0,hs*0.85,0);
+      const grab3=new THREE.Mesh(g,new THREE.MeshBasicMaterial({visible:false}));
+      grab3.quaternion.copy(spike.quaternion);grab3.position.copy(p);grab3.userData={axis,sign,amH:true};
+      group.add(grab3);handles.push(grab3); }
   }
   // rotation grabbers (round 5, reference UX): a green ARC at every edge midpoint,
   // curling around the edge; dragging spins the box about the axis PARALLEL to that
@@ -742,9 +749,23 @@ function amFrameFit(group,hsize){ const s0=group&&group.userData.amHs0; if(!s0||
 // 732 א (the coordinator, 20/11): when the ray meets several handles — the centre first, then a face's spike, then a turning
 // arc; among the same kind the nearest. Seen face on (a window's own view) the depth edges' arcs fall on the side spikes
 // and the front spike on the centre, and the nearest would have been the wrong one
-function amFrameHit(ray,handles){const h=ray.intersectObjects(handles,false);if(!h.length)return null;
+// The iPad crop fix (3א, 14/12; the coordinator: "הידית הקרובה ביותר לנגיעה. עדיפות קבועה רק כשיש תיקו"): `near` (a finger)
+// — among the handles the ray meets, the one whose middle is nearest the press on the screen (the angle off the ray); the
+// order above only between handles within AM_FRAME_TIE of each other (about 3 pixels: a spike seen end on, over the
+// centre). The centre's ball grows with the handles, not with the box: on a box small on the screen it covered the spikes
+// and a press meant to stretch moved the whole box. None — as before (the mouse)
+const AM_FRAME_TIE=0.003;
+function amFrameHit(ray,handles,near){const h=ray.intersectObjects(handles,false);if(!h.length)return null;
   const rank=o=>{const u=o.userData||{};return u.center?0:(u.rot?2:1);};let b=h[0];
-  for(const x of h)if(rank(x.object)<rank(b.object))b=x;return b.object;}
+  if(!near){for(const x of h)if(rank(x.object)<rank(b.object))b=x;return b.object;}
+  const o0=ray.ray.origin, d=ray.ray.direction, v=new THREE.Vector3(), memo=new Map();
+  const off=o=>{ if(memo.has(o)) return memo.get(o); const g=o.geometry; if(!g.boundingSphere) g.computeBoundingSphere();
+    o.updateWorldMatrix(true,false); o.localToWorld(v.copy(g.boundingSphere.center)).sub(o0);
+    const t=Math.max(1e-9,v.dot(d)), a=Math.sqrt(Math.max(0,v.lengthSq()-t*t))/t; memo.set(o,a); return a; };
+  let ba=off(b.object);
+  for(const x of h){ const a=off(x.object);
+    if(a<ba-AM_FRAME_TIE||(Math.abs(a-ba)<=AM_FRAME_TIE&&rank(x.object)<rank(b.object))){ b=x; ba=a; } }
+  return b.object;}
 // a press on handle h (the ray already set from it): the drag's state. A turn shows its full
 // ring in `scene` for the duration of the drag — the caller removes boxDrag.ring at the release
 function amFrameStart(h,ray,camera,box,scene,size,look){
@@ -1093,25 +1114,67 @@ var amCropSel=-1, amCropFr=null, amCropDrag=null, amCropEdit=true, amCropSaveT=0
 // 997 (4), Eli 02/12: "הגוון האפור של הידיות לא מספיק בולט" — his choice: orange, with the frame's dark outline (AM_FRAME_LINE)
 const AM_CROP_LOOK={edge:0x2196F3, arc:0x90CAF9, spike:0xFF6D00, rose:0xFF6D00};
 function amCropChips(){
-  const box=document.getElementById('chipsK'); if(!box) return; box.innerHTML='';
+  const box=document.getElementById('chipsK'); if(!box) return; const at=box.scrollLeft; box.innerHTML='';
   const grp=document.getElementById('palCrop'); if(grp&&!amCropEdit) grp.style.display=amCrops.length?'':'none';
   amCrops.forEach((K,i)=>{
     const c=document.createElement('span'); c.className='chip crop'+(i===amCropSel?' on':''); c.style.setProperty('--c','#2196F3'); c.dataset.crop=K.id;
-    const sw=document.createElement('i'); sw.className='sw'; c.appendChild(sw);
-    if(amCropEdit){ const inp=document.createElement('input'); inp.value=K.name; inp.placeholder='שם ההסתרה';
-      inp.onchange=()=>{ K.name=inp.value; amCropChanged(); }; inp.onclick=e=>e.stopPropagation(); c.appendChild(inp);
-      const io=document.createElement('button'); io.className='cropio'; io.textContent=K.out?'בחוץ':'פנים';
+    // 1132 (Eli): no colour square — it chose no colour. A slim chip's name: whole on hover, and in edit it takes the chip
+    if(amCropEdit){ const inp=document.createElement('input'); inp.value=inp.title=K.name; inp.placeholder='שם ההסתרה';
+      inp.onfocus=()=>{ if(!box.classList.contains('slim')) return; c.style.width=c.getBoundingClientRect().width+'px'; c.classList.add('naming'); };
+      inp.onblur=()=>{ if(!c.classList.contains('naming')) return; c.classList.remove('naming'); c.style.width=''; if(c.isConnected) amCropFit(true); };
+      inp.onchange=()=>{ K.name=inp.title=inp.value; amCropChanged(); }; inp.onclick=e=>e.stopPropagation(); c.appendChild(inp);
+      const io=document.createElement('button'); io.className='cropio'+(K.out?' out':''); const iw=document.createElement('span'); iw.textContent=K.out?'בחוץ':'פנים'; io.append(iw,document.createElement('i'));   // the word, or (slim) its sign — drawn by the page
       io.title=K.out?'מוסתר מה שמחוץ לתיבה. לחיצה: להסתיר את מה שבתוכה':'מוסתר מה שבתוך התיבה. לחיצה: להסתיר את מה שמחוצה לה';
       io.onclick=e=>{ e.stopPropagation(); K.out=!K.out; amCropChanged(); }; c.appendChild(io); }
     else { const nm=document.createElement('span'); nm.textContent=K.name; nm.style.fontSize='12px'; c.appendChild(nm); }
     if(K.off) c.style.opacity='0.45';
-    const eye=document.createElement('i'); eye.className='eye'+(K.off?'':' off'); eye.textContent='👁';   // open — the model is whole
+    const eye=document.createElement('i'); eye.className='eye'+(K.off?'':' off');   // open — the model is whole (1117: drawn by the page's .eye)
     eye.title=K.off?'ההסתרה כבויה: המודל מוצג שלם. לחיצה: להסתיר שוב':'ההסתרה פעילה. לחיצה: להציג את המודל שלם';
     eye.onclick=e=>{ e.stopPropagation(); K.off=!K.off; amCropChanged(); }; c.appendChild(eye);
     if(amCropEdit){ const x=document.createElement('i'); x.className='del'; x.textContent='✕'; x.title='סגירת ההסתרה: המודל חוזר להיות שלם';
       x.onclick=e=>{ e.stopPropagation(); amCropCloseH(i); }; c.appendChild(x);
       c.onclick=()=>amCropPick(i===amCropSel?-1:i); }
-    box.appendChild(c); }); }
+    box.appendChild(c); });
+  amCropFit(); box.scrollLeft=at; amCropMore(); }   // the chip just pressed stays in view
+// 1118 (Eli, 14/12): the row of crop chips holds two whole chips, and "עוד N" says how many are not whole in view; a press
+// brings the next one in. 1131/1132 (Eli, 15/12): the strip takes only the room left in the bar — the bar never gains a
+// line for it (745/935: two lines at 1536). Two whole chips if they fit; else one and "עוד N"; where not even one fits, the
+// chips go slim (.slim: inside/outside a small sign, the name about eight letters) and the same again; else what is left.
+// The room is measured, not assumed: the strip's row no higher than with the strip empty and "עוד" shown (a zone that moves
+// to the next line, or a control that wraps inside its zone on the iPad, adds a whole line; a scrollbar does not count).
+// The same code on the iPad. A page without "עוד" (training, the report) is left as it is. The chips are drawn again on
+// every change of a crop (a drag too): with the same chips and the same window the last answer is put back without
+// measuring again; a resize and the fonts' arrival (force) measure again — after the name in hand, if one is edited.
+const AM_CROP_LINE=14;   // px: less than any line of controls, more than a thin scrollbar
+var amCropFitKey='', amCropFitW='', amCropFitSlim=false;
+function amCropFit(force){ const box=document.getElementById('chipsK'), more=document.getElementById('chipsKMore'); if(!box||!more) return;
+  if(!more.amOn){ more.amOn=1; more.onclick=e=>{ e.stopPropagation(); amCropNext(); }; box.addEventListener('scroll',amCropMore);
+    addEventListener('resize',amCropFit); if(document.fonts&&document.fonts.ready) document.fonts.ready.then(amCropFit); }
+  if(box.querySelector('.naming')) return;   // its end measures
+  const cs=[...box.children], n=cs.length, row=box.closest('.zrow')||box.parentElement, at=box.scrollLeft;
+  const key=n+'|'+innerWidth+'|'+innerHeight+'|'+amCropEdit+'|'+amCrops.map(K=>K.name+(K.out?'+':'-')).join('|');
+  if(!force&&key===amCropFitKey&&amCropFitW){ box.classList.toggle('slim',amCropFitSlim); box.style.maxWidth=amCropFitW; amCropMore(); return; }
+  amCropFitKey=key; amCropFitW='';
+  const set=(w,m)=>{ box.style.maxWidth=Math.max(0,Math.ceil(w))+'px'; more.style.display=m?'':'none'; if(m) more.textContent='עוד '+n; return row.offsetHeight; };
+  box.classList.remove('slim');
+  const h0=n?set(0,true):0;
+  if(!n||!h0||!(cs[0].getBoundingClientRect().width>0)){ box.style.maxWidth=''; amCropMore(); return; }   // not drawn yet: the page's own width until it is
+  const span=k=>{ let l=Infinity, r=-Infinity; for(const c of cs.slice(0,k)){ const b=c.getBoundingClientRect(); l=Math.min(l,b.left); r=Math.max(r,b.right); } return r-l+2; };
+  const fits=(w,m)=>set(w,m)<=h0+AM_CROP_LINE;
+  const whole=()=>(n<=2&&fits(box.scrollWidth+1,false))||(n>2&&fits(span(2),true))||(n>1&&fits(span(1),true));
+  if(!whole()){ box.classList.add('slim');
+    if(!whole()){ let lo=0, hi=span(1);                    // what is left, and "עוד N"
+      while(hi-lo>2){ const m=(lo+hi)/2; if(fits(m,true)) lo=m; else hi=m; }
+      set(Math.floor(lo),true); } }
+  amCropFitSlim=box.classList.contains('slim'); amCropFitW=box.style.maxWidth; box.scrollLeft=at; amCropMore(); }
+function amCropHid(){ const box=document.getElementById('chipsK'); if(!box) return []; const b=box.getBoundingClientRect();
+  return [...box.children].filter(c=>{ const r=c.getBoundingClientRect(); return r.left<b.left-0.5||r.right>b.right+0.5; }); }
+function amCropMore(){ const more=document.getElementById('chipsKMore'); if(!more) return; const n=amCropHid().length;
+  more.textContent='עוד '+n; more.style.display=n?'':'none'; }
+// the next chip not whole in view: the first one past those that are; after the last, back to the first
+function amCropNext(){ const box=document.getElementById('chipsK'); if(!box) return; const cs=[...box.children], hid=new Set(amCropHid()); if(!hid.size) return;
+  let k=cs.findIndex((c,i)=>hid.has(c)&&i>0&&!hid.has(cs[i-1])); if(k<0) k=cs.findIndex(c=>hid.has(c));
+  const b=box.getBoundingClientRect(), r=cs[k].getBoundingClientRect(); box.scrollLeft+=(r.left<b.left?r.left-b.left:r.right-b.right); amCropMore(); }
 // a change by the hand: the list is new for every reader, and is kept with the work
 var amCropInHand=false;   // 812ג: amCropTouch called by a change of the hand (its "before" is the baseline as it was)
 function amCropChanged(){ amCropInHand=true; try{ amCropTouch(); }finally{ amCropInHand=false; } if(typeof amCropKeep==='function'){ clearTimeout(amCropSaveT); amCropSaveT=setTimeout(amCropKeep,400); }
@@ -1125,15 +1188,15 @@ function amCropHistBase(){ clearTimeout(amCropHistT); amCropHistT=0; amCropHistA
 function amCropHistCommit(){ const was=!!amCropHistT; clearTimeout(amCropHistT); amCropHistT=0; const cur=JSON.stringify(amCrops);
   if(was&&amCropHist0!==null&&cur!==amCropHist0&&typeof amHistHook==='function'&&amHistHook) amHistHook(['KL',{from:amCropHist0,to:cur}],amCropHistAt);
   amCropHist0=cur; amCropHistAt=-1; }
-function amCropListSet(json){ amCrops.length=0; for(const K of JSON.parse(json)) amCrops.push(K);
-  amCropSel=-1; amCropDrag=null; amCropFrameShow(); amCropChanged(); amCropHistBase(); }
+function amCropListSet(json){ amCropDragEnd(false); amCrops.length=0; for(const K of JSON.parse(json)) amCrops.push(K);
+  amCropSel=-1; amCropFrameShow(); amCropChanged(); amCropHistBase(); }
 // a new crop: a box around the middle of the view, hiding its inside, chosen (its handles shown)
 function amCropAdd(c,half){
   let n=1; while(amCrops.some(K=>K.id==='k'+n)) n++;
   let m=1; while(amCrops.some(K=>K.name==='הסתרה '+m)) m++;
   amCrops.push({id:'k'+n, name:'הסתרה '+m, c:[c.x,c.y,c.z], h:[half,half,half], q:[0,0,0,1], out:false});
   amCropPick(amCrops.length-1); amCropChanged(); return amCrops[amCrops.length-1]; }
-function amCropClose(i){ if(!amCrops[i]) return; amCrops.splice(i,1);
+function amCropClose(i){ if(!amCrops[i]) return; if(i===amCropSel) amCropDragEnd(false); amCrops.splice(i,1);
   amCropSel=(amCropSel===i)?-1:(amCropSel>i?amCropSel-1:amCropSel); amCropFrameShow(); amCropChanged(); }
 // 811 (D1): the hand's close — a step of the history (amHistHook), and the hint line says Ctrl+Z brings it back
 function amCropCloseH(i){ const K=amCrops[i]; if(!K) return;
@@ -1160,14 +1223,15 @@ function amDeleteChosen(){
 // the chip chosen (-1: none): its handles shown, the others' gone
 // the tool in the hand is not changed (Eli, 17/11): a press on a handle takes the handle, a press that misses marks as always
 function amCropPick(i){ const on=(i>=0&&!!amCrops[i]);
-  amCropSel=on?i:-1; if(on) amSelLast='crop'; amCropDrag=null; amCropFrameShow(); amCropChips(); if(typeof invalidate==='function') invalidate(); }
+  const held=amCropDragEnd(false);   // a drag still held (a finger on a handle as the chip is pressed): its change is kept, as at a lift
+  amCropSel=on?i:-1; if(on) amSelLast='crop'; amCropFrameShow(); amCropChips(); if(held) amCropChanged(); if(typeof invalidate==='function') invalidate(); }
 function amCropFrameShow(){
   if(amCropFr){ if(amCropFr.group.parent) amCropFr.group.parent.remove(amCropFr.group);
     amCropFr.group.traverse(o=>{ if(o.geometry) o.geometry.dispose(); if(o.material) o.material.dispose(); }); amCropFr=null; }
   const K=amCrops[amCropSel]; if(!K||!amCropEdit||typeof scene==='undefined') return;
   const box={c:new THREE.Vector3(K.c[0],K.c[1],K.c[2]), h:new THREE.Vector3(K.h[0],K.h[1],K.h[2]), q:new THREE.Quaternion(K.q[0],K.q[1],K.q[2],K.q[3])};
   const size=amCropSize();
-  const F=amFrameGroup(box,size,[0,1,2],AM_CROP_LOOK,amFrameHsize(box,camera,amCropFinger));   // 997 (5): relative to the box
+  const F=amFrameGroup(box,size,[0,1,2],AM_CROP_LOOK,amFrameHsize(box,camera,amCropFinger),amCropFinger);   // 997 (5): relative to the box; the iPad crop fix (3ב, 14/12): a finger's spikes get a grab ball
   F.group.traverse(o=>{ o.userData=Object.assign(o.userData||{},{amCropFree:true}); if(o.material&&o.material.userData) o.material.userData.amCropFree=true; });
   scene.add(F.group); amCropFr={group:F.group, handles:F.handles, box:box, size:size, K:K};
   if(typeof amFrameReg==='function'){ amCropRegOnce(); amFrameLight('crop'); } }
@@ -1190,8 +1254,9 @@ function amCropFingerSet(on){ on=!!on; if(on===amCropFinger) return; amCropFinge
 // a press: on a handle of the chosen crop — the drag begins (true); else nothing here
 function amCropPress(ray){
   if(!amCropFr) return false;
-  const h=amFrameHit(ray,amCropFr.handles); if(!h) return false;
+  const h=amFrameHit(ray,amCropFr.handles,amCropFinger); if(!h) return false;   // the iPad crop fix (3א, 14/12): a finger — the handle nearest the press
   amCropDrag=amFrameStart(h,ray,camera,amCropFr.box,scene,amCropFr.size,AM_CROP_LOOK);
+  { const K=amCropFr.K; amCropDrag.amK=K; amCropDrag.amK0={c:K.c.slice(), h:K.h.slice(), q:K.q.slice()}; }   // the iPad crop fix (2): the box as the press found it
   { const p=new THREE.Vector3(); if(amFrameAt(amCropDrag,ray,p)) amCropDrag.last=p; }   // 997 (4א): where the drag is held now
   if(typeof amFrameChoose==='function') amFrameChoose('crop',h);   // 739 (5ה): the handle pressed is the chosen one
   if(amCropDrag.ring){ amCropDrag.ring.userData.amCropFree=true; amCropDrag.ring.material.userData.amCropFree=true; }
@@ -1208,9 +1273,23 @@ function amCropMove(ray){
     amCropRev++; amCropPrepd=null; amCropPack(); amCropFrameShow(); if(typeof amCropAfter==='function') amCropAfter();
     if(typeof invalidate==='function') invalidate(); }); }
 function amCropLift(){
-  if(!amCropDrag) return false;
-  if(amCropDrag.ring&&amCropDrag.ring.parent) amCropDrag.ring.parent.remove(amCropDrag.ring);
-  amCropDrag=null; amCropFrameShow(); amCropChanged(); return true; }
+  if(!amCropDragEnd(false)) return false;
+  amCropFrameShow(); amCropChanged(); return true; }
+/* The iPad crop fix (Eli on the iPad, 14/12: a ring stayed on the screen after the crop was closed; a pinch changed the crop's size).
+   The ONE end of a drag: the turning ring goes from the scene (it hangs on the scene, not on the frame — nothing else
+   removes it), and the drag is forgotten. Called by the lift, by a second finger (the pinch), by the close and by a chip
+   chosen. cancel: the box goes back to where the press found it — a second finger means the first one was the start of a
+   pinch, not a drag of the handle; nothing was changed, so nothing is kept and no step is written. -> true if a drag was
+   held. The caller redraws the frame. */
+function amCropDragEnd(cancel){
+  const D=amCropDrag; if(!D) return false;
+  amCropDrag=null;
+  if(D.ring){ if(D.ring.parent) D.ring.parent.remove(D.ring); if(D.ring.geometry) D.ring.geometry.dispose(); if(D.ring.material) D.ring.material.dispose(); }
+  const K=D.amK, K0=D.amK0;
+  if(cancel&&K&&K0&&amCrops.indexOf(K)>=0){ K.c=K0.c.slice(); K.h=K0.h.slice(); K.q=K0.q.slice();
+    amCropMaskC=null; amCropRev++; amCropPrepd=null; amCropPack(); if(typeof amCropAfter==='function') amCropAfter();
+    if(typeof invalidate==='function') invalidate(); }
+  return true; }
 /* 997 (4), Eli 02/12: "גלגלת לכיווץ וניפוח תעבוד ביחד עם עוד מקש". (א) A plain wheel during a handle drag zooms only: the
    drag is laid again on the zoomed view (amFrameRebase), so the box does not move — before, the still pointer met the
    drag's plane elsewhere after the zoom and the face jumped. (ב) Shift+wheel on the chosen crop (its handles shown, no
@@ -2368,9 +2447,9 @@ mat.onBeforeCompile=sh=>{
   // 553: two levels — the layer's cells (2·rmax) hold each stroke once (which strokes a point finds); each radius's cells
   // (2r, never finer than a 64th of the layer's) hold the dabs (how near). See ccFieldIx
   function ccIndex(ops){
-    let rmax=0, farPos=Infinity, n=0;
+    let rmax=0, farPos=Infinity, farNeg=Infinity, n=0;   // 709: farNeg, the least erasing radius (see ccFieldIx)
     for(const op of ops){ if(op.t==='faces'||op.t==='minus') continue; if(op.t!=='balls') return null;
-      if(op.c.length){ rmax=Math.max(rmax,op.r); if(op.s>=0) farPos=Math.min(farPos,op.r); } n+=(op.c.length/3)|0; }
+      if(op.c.length){ rmax=Math.max(rmax,op.r); if(op.s>=0) farPos=Math.min(farPos,op.r); else farNeg=Math.min(farNeg,op.r); } n+=(op.c.length/3)|0; }
     const cs=Math.max(2*rmax,1e-6);
     // the radii: one class each, with its cells
     const cls=new Int32Array(ops.length), rOf=new Map(), fcsL=[];
@@ -2403,7 +2482,7 @@ mat.onBeforeCompile=sh=>{
     const ffill=fstart.slice(0,size), FEO=new Int32Array(n), FEI=new Int32Array(n);
     for(let t=0;t<q;t++){ const h=fslot[t], w=ffill[h]++; FEO[w]=dOp[t]; FEI[w]=dI[t]; }
     const fops=[]; ops.forEach((op,k)=>{ if(op.t==='faces'||op.t==='minus') fops.push(k); });   // 651ב: a minus stands among the strokes as a face-level act does
-    return {fops:fops, cs:cs, mask:mask, KI:KI, KJ:KJ, KK:KK, used:used, start:start, EO:EO, farPos:farPos, stamp:0,
+    return {fops:fops, cs:cs, mask:mask, KI:KI, KJ:KJ, KK:KK, used:used, start:start, EO:EO, farPos:farPos, farNeg:farNeg, stamp:0,
             near:null, nk:-1, nl:null,   // 710ב-1: the strokes each cell asked finds (ccFieldIx), and the last cell asked
             cls:cls, cseen:new Int32Array(fcs.length), clist:new Int32Array(fcs.length), fcs:fcs,
             fmask:fmask, FI:FI, FJ:FJ, FK:FK, FC:FC, fused:fused, fstart:fstart, FEO:FEO, FEI:FEI,
@@ -2469,7 +2548,49 @@ mat.onBeforeCompile=sh=>{
       const op=ops[T[q]], r=op.r, d2=B[T[q]];
       let g=(d2>4*r*r)?r:Math.sqrt(d2)-r; if(op.k){ const gk=amCropKField(op,x,y,z); if(gk>g) g=gk; }   // 721: the stroke's own crops
       f=(op.s>=0)?Math.min(f,g):Math.max(f,-g); }
-    return f===Infinity?ix.farPos:f;
+    // 709 (14/12, "קבלת הכול" of 8 thin regions: every other one measured 0 or a whole sub-face): a point whose layer cells
+    // find none of the strokes kept the start, CC_BIG, where the direct field gives the nearest additive stroke's r (farPos) —
+    // a far corner read 1000 for 0.02, the corner gate (ccPlanG, |v|<el) skipped the sub-face, and a thin stroke crossing it
+    // with no corner near was never bitten. The same inside, where the start is -CC_BIG and a thin eraser crosses. A stroke
+    // the point does not find never changes the sign (an additive one lowers a positive value to its r at most, an erasing
+    // one raises a negative value to -r at most), so the value is held within the least radius of each kind (farPos,
+    // farNeg): the sign the direct field's, the size no more than it where the gate reads it (no bite skipped; a few more
+    // edges asked), and where every stroke is found — the same to the last bit. Infinity stays Infinity
+    return f>ix.farPos?ix.farPos:(f<-ix.farNeg?-ix.farNeg:f);
+  }
+  // 709 (14/12, the coordinator's go: "החישוב המלא לא איטי יותר מ-master"): the corner gate that knows the index. Since a
+  // corner whose cells find no stroke reads the least radius (ccFieldIx), not 1000, the gate (|v| below the face's long edge)
+  // passes at nearly every face in the layer's box, and its edges were probed — Yad Kennedy's whole cut 86 -> 131 s. An
+  // edge's sign can turn only where a dab lies within its radius of it: past every dab's reach each stroke's term keeps its
+  // sign along the edge (an added one positive, an erased one negative — its own crops only push it out), face-level acts are
+  // one value on the sub-face, and min and max of terms of fixed sign keep the sign. So a face whose box, widened by each
+  // radius, holds no dab of that radius is not crossed: false, skip it. Asked, as before (true): an entry with no index (one
+  // act), an entry with crops of its own (en.k: their walls cut it), a sub-face a minus act covers (another layer's field),
+  // and a face too large for a radius's cells (more than 512 of them)
+  function ccIxReach(en,P){
+    const ix=en._ix; if(!ix||en.k) return true;
+    const ops=en.ops;
+    if(ix.mi===undefined){ ix.mi=ix.fops.filter(k=>ops[k].t==='minus');
+      const cr=new Float64Array(ix.fcs.length); ops.forEach((op,k)=>{ if(op.t==='balls') cr[ix.cls[k]]=op.r; }); ix.crad=cr; }
+    if(ix.mi.length){ if(typeof en.cur!=='number') return true; for(const k of ix.mi) if(ops[k].F.has(en.cur)) return true; }
+    const lx=Math.min(P[0][0],P[1][0],P[2][0]), hx=Math.max(P[0][0],P[1][0],P[2][0]),
+          ly=Math.min(P[0][1],P[1][1],P[2][1]), hy=Math.max(P[0][1],P[1][1],P[2][1]),
+          lz=Math.min(P[0][2],P[1][2],P[2][2]), hz=Math.max(P[0][2],P[1][2],P[2][2]);
+    const fm=ix.fmask, FI=ix.FI, FJ=ix.FJ, FK=ix.FK, FC=ix.FC, FU=ix.fused, FS=ix.fstart, FO2=ix.FEO, FE=ix.FEI, FCS=ix.fcs, CR=ix.crad;
+    for(let c=0;c<FCS.length;c++){ const r=CR[c], fs=FCS[c], hc=Math.imul(c,2654435761), rr=r*r*(1+1e-9);
+      const a0=Math.floor((lx-r)/fs), a1=Math.floor((hx+r)/fs), b0=Math.floor((ly-r)/fs), b1=Math.floor((hy+r)/fs),
+            d0=Math.floor((lz-r)/fs), d1=Math.floor((hz+r)/fs);
+      if((a1-a0+1)*(b1-b0+1)*(d1-d0+1)>512) return true;
+      for(let a=a0;a<=a1;a++){ const ha=Math.imul(a,73856093)^hc;
+        for(let b=b0;b<=b1;b++){ const hb=ha^Math.imul(b,19349663);
+          for(let d=d0;d<=d1;d++){
+            let h=(hb^Math.imul(d,83492791))&fm;
+            while(FU[h]&&!(FC[h]===c&&FI[h]===a&&FJ[h]===b&&FK[h]===d)) h=(h+1)&fm;
+            if(!FU[h]) continue;
+            for(let w=FS[h],we=FS[h+1];w<we;w++){ const cc=ops[FO2[w]].c, i=FE[w], x=cc[i], y=cc[i+1], z=cc[i+2];
+              const dx=x<lx?lx-x:(x>hx?x-hx:0), dy=y<ly?ly-y:(y>hy?y-hy:0), dz=z<lz?lz-z:(z>hz?z-hz:0);
+              if(dx*dx+dy*dy+dz*dz<=rr) return true; } } } } }
+    return false;
   }
   function ccField(en,x,y,z,nok){
     // 721: what a display crop hid when a selection was made is not of it — after the inversion too (the training
@@ -2747,7 +2868,7 @@ mat.onBeforeCompile=sh=>{
         const el=Math.max(Math.hypot(P[1][0]-P[0][0],P[1][1]-P[0][1],P[1][2]-P[0][2]),
                           Math.hypot(P[2][0]-P[1][0],P[2][1]-P[1][1],P[2][2]-P[1][2]),
                           Math.hypot(P[0][0]-P[2][0],P[0][1]-P[2][1],P[0][2]-P[2][2]));
-        if(Math.min(Math.abs(v[0]),Math.abs(v[1]),Math.abs(v[2]))<el)
+        if(Math.min(Math.abs(v[0]),Math.abs(v[1]),Math.abs(v[2]))<el&&ccIxReach(en,P))   // 709: and a dab within reach of it
           for(let i=0;i<3;i++) if(ccEdgeCrossings(P[i],P[(i+1)%3],v[i],v[(i+1)%3],en).length){
             mixed.add(f); fv.set(f,v); bitten.add(f); break; }
         if(!mixed.has(f)&&((n===3&&S[f])||(n===0&&erased.has(f)))) whole.push(f); }   // 670e: or erased whole by the layer
@@ -6098,18 +6219,186 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
     if(mode==='wallshape') return !!(wallEdit&&wallEdit.mesh&&ray.intersectObject(wallEdit.mesh,false).length);
     return ray.intersectObject(mesh,false).length>0;
   }
+  /* ---- 1113 / 1115 (Eli, 14/12): WALKING. A button turns it on and off; it is a way of moving, not a tool — the pencil
+     keeps its tool and marks as before, only the fingers change. In it each finger keeps the half of the screen it landed
+     in: in the LEFT half it is a floating stick under the thumb (forward and back along the gaze, level, and sideways;
+     faster the farther from where it landed, nothing inside the dead zone); in the RIGHT half it turns the gaze in place,
+     one to one with the finger. Two at once walk and look together — there is no pinch here, and a finger takes no crop
+     handle (the pencil still does). A double tap goes there: a floor — stand on it at eye height; a wall — stand
+     AM_WK_WALL before it, on the side it is seen from, facing it; a ceiling — stand under it; nothing — a short mark of
+     no place. Walls are passed through; the eye height follows the floor under the camera. ↶ goes back to where the last
+     double tap or walk began. The camera is the orbit's (target, dist, az, pol): walking moves target and camera together */
+  const AM_WK_EYE=1.60, AM_WK_V=1.4, AM_WK_R=60, AM_WK_DEAD=0.15, AM_WK_FLOOR=3.0, AM_WK_WALL=1.2, AM_WK_DIST=2,
+        AM_WK_TAP_MS=300, AM_WK_TAP_PX=20, AM_WK_ANIM=400, AM_WK_BACK=10, AM_WK_FOLLOW_MS=100, AM_WK_EASE=0.15,
+        AM_WK_RUN=0.8, AM_WK_RUNX=2.5,   // 1118 (Eli): the thumb past ~80% of the circle runs, 2.5 times the walk; the circle turns blue
+        AM_WK_VV=1.0;                    // 1119 (Eli): ▲/▼ held — up or down, metres a second
+  function amWkRunning(S){ return Math.hypot(S.x-S.x0,S.y-S.y0)/AM_WK_R>=AM_WK_RUN; }
+  const amWk={on:false, f:new Map(), stick:null, raf:0, t:0, ft:0, follow:false, eyeY:null, back:[], anim:0, tap:null, ring:null, ui:null,
+              vert:0, lifted:false, settle:false};   // 1119: ▲/▼ held (+1/-1); the height left the floor by them; the height still easing
+  const _wkRay=new THREE.Raycaster(), _wkDown=new THREE.Vector3(0,-1,0);
+  function amWkDir(){ camera.updateMatrixWorld(true); const d=new THREE.Vector3(); camera.getWorldDirection(d); return d; }
+  // stand at C looking along D (the orbit's centre AM_WK_DIST ahead; the pole's clamp may move the camera — put it back)
+  function amWkSet(C,D){ const d=D.clone().normalize(); dist=AM_WK_DIST; target.copy(C).addScaledVector(d,dist);
+    pol=Math.acos(Math.max(-1,Math.min(1,-d.y))); az=Math.atan2(-d.x,-d.z); amApply();
+    target.add(C.clone().sub(camera.position)); amApply(); amWheel=null; }
+  // the floor under p, within `far` (null: none) — the ray passes what a crop hides, as every ray
+  function amWkFloor(p,far){ _wkRay.set(p,_wkDown); const h=_wkRay.intersectObject(mesh,false).filter(x=>x.distance<=far);
+    return h.length?h[0].point.y:null; }
+  function amWkUi(){ if(amWk.ui) return amWk.ui;
+    const mk=(id,css,txt)=>{ let d=document.getElementById(id); if(!d){ d=document.createElement('div'); d.id=id; document.body.appendChild(d); }
+      d.style.cssText='position:fixed;display:none;pointer-events:none;z-index:6;border-radius:50%;box-sizing:border-box;'+css; if(txt) d.textContent=txt; return d; };
+    const R=AM_WK_R;
+    return amWk.ui={
+      base:mk('amWkBase','width:'+2*R+'px;height:'+2*R+'px;margin:-'+R+'px 0 0 -'+R+'px;border:2px solid var(--amber);background:var(--panel);opacity:.55'),
+      knob:mk('amWkKnob','width:44px;height:44px;margin:-22px 0 0 -22px;background:var(--txt);border:2px solid var(--amber);opacity:.85'),
+      none:mk('amWkNone','width:40px;height:40px;margin:-20px 0 0 -20px;border:2px solid var(--non);color:var(--non);font:bold 22px/36px var(--sans,sans-serif);text-align:center;transition:opacity .6s','✕') }; }
+  function amWkStickShow(S){ const u=amWkUi();
+    if(!S){ u.base.style.display=u.knob.style.display='none'; return; }
+    let vx=S.x-S.x0, vy=S.y-S.y0; const n=Math.hypot(vx,vy); if(n>AM_WK_R){ vx*=AM_WK_R/n; vy*=AM_WK_R/n; }
+    u.base.style.left=S.x0+'px'; u.base.style.top=S.y0+'px'; u.knob.style.left=(S.x0+vx)+'px'; u.knob.style.top=(S.y0+vy)+'px';
+    const run=amWkRunning(S); u.base.style.background=run?'var(--acc)':'var(--panel)'; u.base.style.borderColor=run?'var(--txt)':'var(--amber)'; u.base.dataset.run=run?'1':'';
+    u.base.style.display=u.knob.style.display='block'; }
+  function amWkNone(x,y){ const d=amWkUi().none; clearTimeout(d.amT); d.style.left=x+'px'; d.style.top=y+'px'; d.style.opacity='1'; d.style.display='block';
+    d.amT=setTimeout(()=>{ d.style.opacity='0'; d.amT=setTimeout(()=>{ d.style.display='none'; },650); },500); }
+  // the mark of the place a double tap goes to: a ring on the floor, white with a dark edge, never hidden by a crop
+  function amWkRing(p){ amWkRingOff(); if(!p) return; const g=new THREE.Group();
+    for(const [a,b,c] of [[0.22,0.25,0xffffff],[0.25,0.27,0x161310]]){
+      const m=new THREE.Mesh(new THREE.RingGeometry(a,b,48),new THREE.MeshBasicMaterial({color:c,side:THREE.DoubleSide,depthTest:false,transparent:true,opacity:0.95}));
+      m.rotation.x=-Math.PI/2; m.renderOrder=999; m.userData.amCropFree=true; g.add(m); }
+    g.position.set(p.x,p.y+0.01,p.z); g.userData.amCropFree=true; g.userData.amWkRing=true; scene.add(g); amWk.ring=g; }
+  function amWkRingOff(){ const g=amWk.ring; if(!g) return; amWk.ring=null; scene.remove(g);
+    g.traverse(o=>{ if(o.geometry) o.geometry.dispose(); if(o.material) o.material.dispose(); }); }
+  // a short flight from here to C1, the gaze turning to D1
+  function amWkGo(C1,D1,done){ cancelAnimationFrame(amWk.anim); camera.updateMatrixWorld(true);
+    const C0=camera.position.clone(), D0=amWkDir(), t0=performance.now();
+    const step=now=>{ const u=Math.min(1,(now-t0)/AM_WK_ANIM), s=u*u*(3-2*u), d=D0.clone().lerp(D1,s);
+      amWkSet(C0.clone().lerp(C1,s), d.lengthSq()>1e-6?d:D1); if(window.amInvalidate) window.amInvalidate(200);
+      if(u<1) amWk.anim=requestAnimationFrame(step); else { amWk.anim=0; if(done) done(); } };
+    amWk.anim=requestAnimationFrame(step); }
+  function amWkStop(){ if(amWk.anim){ cancelAnimationFrame(amWk.anim); amWk.anim=0; } amWkRingOff(); }
+  function amWkPush(){ camera.updateMatrixWorld(true); amWk.back.push({C:camera.position.clone(), D:amWkDir(), follow:amWk.follow, eyeY:amWk.eyeY});
+    if(amWk.back.length>AM_WK_BACK) amWk.back.shift(); }
+  function amWkBack(){ const B=amWk.back.pop(); if(!B||!amWk.on) return; amWkStop(); amWk.follow=false;
+    amWkGo(B.C,B.D,()=>{ amWk.follow=B.follow; amWk.eyeY=B.eyeY; }); }
+  // the eye height follows the floor under the camera (within AM_WK_FLOOR), eased
+  function amWkFollow(now,dt){
+    if(now-amWk.ft>=AM_WK_FOLLOW_MS){ amWk.ft=now; camera.updateMatrixWorld(true);
+      const f=amWkFloor(camera.position.clone(),amWk.lifted?Infinity:AM_WK_FLOOR);   // 1119: back from a height of ▲ — any floor below
+      amWk.eyeY=f!==null?f+AM_WK_EYE:null; }                             // no floor within reach: the height is kept
+    if(amWk.eyeY===null) return; const dy=(amWk.eyeY-camera.position.y)*Math.min(1,dt/AM_WK_EASE);
+    if(Math.abs(dy)>1e-5){ target.y+=dy; amApply(); } }
+  // one frame of the stick: speed by the thumb's distance past the dead zone (squared — fine steps near the middle)
+  function amWkFrame(now){ amWk.raf=0; const S=amWk.stick; if(!amWk.on||(!S&&!amWk.vert&&!amWk.settle)) return;
+    const dt=amWk.t?Math.min(0.1,(now-amWk.t)/1000):0; amWk.t=now;
+    const vx=S?(S.x-S.x0)/AM_WK_R:0, vy=S?(S.y-S.y0)/AM_WK_R:0, n=Math.hypot(vx,vy), m=Math.min(1,n);
+    if(S&&m>AM_WK_DEAD&&dt>0){ const k=(m-AM_WK_DEAD)/(1-AM_WK_DEAD), sp=m>=AM_WK_RUN?AM_WK_V*AM_WK_RUNX:AM_WK_V*k*k;
+      const d=amWkDir(); d.y=0;
+      if(d.lengthSq()<1e-6){ d.set(0,1,0).applyQuaternion(camera.quaternion); d.y=0; }   // straight down: the screen's up is forward
+      if(d.lengthSq()<1e-6) d.set(0,0,-1);
+      d.normalize(); const r=new THREE.Vector3(-d.z,0,d.x);
+      target.add(d.multiplyScalar(-vy/n).addScaledVector(r,vx/n).multiplyScalar(sp*dt)); amApply(); amWheel=null; }
+    if(amWk.vert&&dt>0){ target.y+=amWk.vert*AM_WK_VV*dt; amApply(); amWheel=null; }   // 1119
+    if(amWk.follow&&dt>0) amWkFollow(now,dt);
+    // the thumb lifted while the height still eases to the floor: the frames go on until it is there
+    amWk.settle=amWk.follow&&amWk.eyeY!==null&&Math.abs(amWk.eyeY-camera.position.y)>2e-3;
+    if(amWk.follow&&!amWk.settle&&amWk.eyeY!==null) amWk.lifted=false;
+    if(window.amInvalidate) window.amInvalidate(200);
+    amWk.raf=requestAnimationFrame(amWkFrame); }
+  // 1119 (Eli): ▲/▼ — held, up or down; the height stops following the floor until the stick is touched again or a
+  // double tap stands somewhere. The pair stands on the right, in the upper third of the model, beside the tools
+  function amWkVert(v,e){ if(e){ e.preventDefault(); e.stopPropagation(); try{ e.currentTarget.setPointerCapture(e.pointerId); }catch(_){} }
+    if(!amWk.on) v=0; if(v===amWk.vert) return;
+    if(v){ amWkStop(); if(!amWk.vert) amWkPush(); amWk.follow=false; amWk.lifted=true; amWk.settle=false; amWk.t=0; if(!amWk.raf) amWk.raf=requestAnimationFrame(amWkFrame); }
+    amWk.vert=v; const u=$('walkUp'), d=$('walkDn'); if(u) u.classList.toggle('on',v>0); if(d) d.classList.toggle('on',v<0); }
+  // the model is seen below the top bar (the canvas runs under it): the upper third is of what is seen
+  function amWkUDPlace(){ const g=$('walkUD'); if(!g||g.style.display==='none') return; const r=el.getBoundingClientRect(), s=$('side'), bar=$('bar');
+    const top0=Math.max(r.top,bar?bar.getBoundingClientRect().bottom:r.top), H=Math.max(1,r.bottom-top0);
+    const sr=s&&getComputedStyle(s).display!=='none'?s.getBoundingClientRect():null;
+    const right=(sr&&sr.width>0&&sr.top<top0+H/3)?innerWidth-sr.left+12:innerWidth-r.right+14;
+    g.style.right=Math.round(right)+'px'; g.style.top=Math.round(top0+Math.max(12,H*0.05))+'px'; }
+  for(const [id,v] of [['walkUp',1],['walkDn',-1]]){ const b=$(id); if(!b) continue;
+    b.addEventListener('pointerdown',e=>amWkVert(v,e));
+    for(const t of ['pointerup','pointercancel','lostpointercapture']) b.addEventListener(t,()=>{ if(amWk.vert===v) amWkVert(0); });
+    b.addEventListener('contextmenu',e=>e.preventDefault()); }
+  addEventListener('resize',()=>amWkUDPlace());
+  // a double tap: where it lands decides how to stand
+  function amWkTapAt(x,y){ camera.updateMatrixWorld(true); const r=el.getBoundingClientRect();
+    _amNavRay.setFromCamera(new THREE.Vector2(((x-r.left)/r.width)*2-1,-((y-r.top)/r.height)*2+1),camera);
+    const h=_amNavRay.intersectObject(mesh,false);
+    if(!h.length||!h[0].face){ amWkNone(x,y); return; }
+    const p=h[0].point.clone(), n=h[0].face.normal.clone().transformDirection(mesh.matrixWorld), D=amWkDir();
+    if(n.dot(_amNavRay.ray.direction)>0) n.negate();                     // the side it is seen from
+    let C1, D1=D.clone(), fl=null;
+    if(n.y>0.7){ fl=p.y; C1=new THREE.Vector3(p.x,p.y+AM_WK_EYE,p.z); }                        // a floor
+    else if(n.y<-0.7){ fl=amWkFloor(new THREE.Vector3(p.x,p.y-0.02,p.z),Infinity);              // a ceiling
+      C1=new THREE.Vector3(p.x,fl!==null?fl+AM_WK_EYE:Math.min(camera.position.y,p.y-0.3),p.z); }
+    else { const nh=new THREE.Vector3(n.x,0,n.z); if(nh.lengthSq()<1e-8) nh.set(-D.x,0,-D.z); nh.normalize();   // a wall
+      C1=p.clone().addScaledVector(nh,AM_WK_WALL); fl=amWkFloor(new THREE.Vector3(C1.x,p.y,C1.z),Infinity);
+      C1.y=fl!==null?fl+AM_WK_EYE:p.y; D1=p.clone().sub(C1).normalize(); }
+    amWkPush(); amWkStop(); amWk.follow=false;
+    amWkRing(fl!==null?new THREE.Vector3(C1.x,fl,C1.z):null);
+    amWkVert(0); amWk.lifted=false;                                       // 1119: a double tap stands — the height follows again
+    amWkGo(C1,D1,()=>{ amWkRingOff(); amWk.follow=fl!==null; amWk.eyeY=fl!==null?fl+AM_WK_EYE:null; if(window.amInvalidate) window.amInvalidate(200); }); }
+  // 1.8.16: a tap's time is the touch's own (the event's timeStamp, performance.now's clock), not when a busy page got to it
+  const amWkTs=e=>(e&&e.timeStamp>0)?e.timeStamp:performance.now();
+  function amWkDown(e){ const r=el.getBoundingClientRect(), now=amWkTs(e);
+    const F={id:e.pointerId, left:(e.clientX-r.left)<r.width/2, x0:e.clientX, y0:e.clientY, x:e.clientX, y:e.clientY, t0:now, far:0, stick:false, pushed:false};
+    amWk.f.set(e.pointerId,F); amWkStop();
+    if(F.left&&!amWk.stick){ F.stick=true; amWk.stick=F; amWk.t=0; amWkStickShow(F);
+      if(amWk.lifted&&!amWk.follow){ amWk.follow=true; amWk.ft=0; }       // 1119: the stick touched — the height follows the floor again
+      if(!amWk.raf) amWk.raf=requestAnimationFrame(amWkFrame); } }
+  function amWkMove(e){ const F=amWk.f.get(e.pointerId); if(!F) return;
+    const dx=e.clientX-F.x, dy=e.clientY-F.y; F.x=e.clientX; F.y=e.clientY; F.far=Math.max(F.far,Math.hypot(F.x-F.x0,F.y-F.y0));
+    if(F.stick){ amWkStickShow(F); if(!F.pushed&&Math.hypot(F.x-F.x0,F.y-F.y0)>AM_WK_DEAD*AM_WK_R){ F.pushed=true; amWkPush(); } return; }
+    if(F.left) return;                                                    // a second finger in the stick's half: nothing
+    const k=2*Math.tan(camera.fov*Math.PI/360)/Math.max(1,el.clientHeight);   // one pixel's angle at the middle of the screen
+    if(dx) amYawInPlace(dx*k); if(dy) amPitchInPlace(dy*k);
+    if(window.amInvalidate) window.amInvalidate(200); }
+  function amWkUp(e,cancel){ const F=amWk.f.get(e.pointerId); if(!F) return; amWk.f.delete(e.pointerId);
+    if(F.stick){ amWk.stick=null; amWkStickShow(null); }
+    const ts=amWkTs(e);
+    if(cancel||F.far>AM_WK_TAP_PX||ts-F.t0>AM_WK_TAP_MS){ amWk.tap=null; return; }
+    const P=amWk.tap;
+    if(P&&F.t0-P.t<=AM_WK_TAP_MS&&Math.hypot(F.x0-P.x,F.y0-P.y)<=AM_WK_TAP_PX){ amWk.tap=null; amWkTapAt(F.x0,F.y0); }
+    else amWk.tap={t:ts,x:F.x0,y:F.y0}; }
+  function amWkDrop(){ for(const id of amWk.f.keys()){ try{el.releasePointerCapture(id);}catch(_){} }
+    amWk.f.clear(); amWk.stick=null; amWk.tap=null; amWkStickShow(null); }
+  function amWalkSet(on){ on=!!on; if(on===amWk.on) return;
+    amWkDrop(); amWkStop(); camera.updateMatrixWorld(true); const C=camera.position.clone(), D=amWkDir();
+    if(on){
+      for(const [id,p] of [...ptrs]) if(p.type==='touch'){ try{el.releasePointerCapture(id);}catch(_){} ptrs.delete(id); }
+      if(dragging==='pinch'||dragging==='rot'){ pinch=null; dragging=null; dragId=null; }
+      amWk.on=true; amWk.back=[]; amWk.follow=false; amWk.eyeY=null; amWkSet(C,D);
+      const f=amWkFloor(C,AM_WK_FLOOR);                                   // a floor close below: down (or up) to eye height
+      if(f!==null) amWkGo(new THREE.Vector3(C.x,f+AM_WK_EYE,C.z),D,()=>{ amWk.follow=true; amWk.eyeY=f+AM_WK_EYE; });
+    } else {
+      amWk.on=false; const r=el.getBoundingClientRect();                  // back to turning about a point: the one ahead
+      const T=amNavHit({clientX:r.left+r.width/2,clientY:r.top+r.height/2})||C.clone().addScaledVector(D,AM_WK_DIST);
+      dist=Math.max(1e-3,C.distanceTo(T)); target.copy(T); amApply(); target.add(C.clone().sub(camera.position)); amApply(); amWheel=null; }
+    const b=$('walkMode'); if(b) b.classList.toggle('on',on);
+    const k=$('walkBack'); if(k) k.style.display=on?'':'none';
+    amWkVert(0); amWk.lifted=false; amWk.settle=false;                    // 1119: ▲/▼ only while walking
+    const g=$('walkUD'); if(g){ g.style.display=on?'flex':'none'; amWkUDPlace(); }
+    if(window.amInvalidate) window.amInvalidate(400); }
+  if($('walkMode')) $('walkMode').onclick=()=>amWalkSet(!amWk.on);
+  if($('walkBack')) $('walkBack').onclick=()=>amWkBack();
   el.addEventListener('pointerdown',e=>{
     if(e.pointerType==='pen'){
       for(const [id,p] of [...ptrs]) if(p.type==='touch'){try{el.releasePointerCapture(id);}catch(_){}ptrs.delete(id);}
       if(dragging==='pinch'||dragging==='rot'){pinch=null;dragging=null;dragId=null;}
+      if(amWk.f.size) amWkDrop();                                         // 1113: the palm under the pencil walks no more
     } else if(e.pointerType==='touch'&&hasPen()) return;
     el.setPointerCapture(e.pointerId);
+    if(amWk.on&&e.pointerType==='touch'){ amWkDown(e); return; }        // 1113: walking — the finger is the stick's or the gaze's
     ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY,type:e.pointerType});
     last=[e.clientX,e.clientY]; dragId=e.pointerId; amNavArm(e);
     if(touchList().length>=2&&!hasPen()){
       if(dragging==='smpaint')smStrokeEnd();
       if(dragging==='paint'&&paintManual){amStrokeEnd();commitH();}
       if(dragging==='line')endLine();
+      // the iPad crop fix (1, 2; 14/12): a first finger that took a crop's handle was the start of a pinch — the crop goes
+      // back to where it was, its ring goes, and the drag is over (before, it stayed held: the ring stayed on the screen)
+      if(dragging==='crop'&&amCropDragEnd(true)) amCropFrameShow();
       startPinch();dragging='pinch';return;}
     // 721: a handle of the chosen display crop takes the press — a finger or the pencil — before every tool
     if(amCropFr&&amCropPress(amCropRayAt(e))){dragging='crop';amCropFingerSet(e.pointerType!=='mouse');return;}
@@ -6151,6 +6440,7 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
     else {dragging='paint';paintManual=true;beginH();amStrokeBegin();paintAt(e);}
   });
   el.addEventListener('pointermove',e=>{
+    if(amWk.f.has(e.pointerId)){ amWkMove(e); return; }   // 1113
     if(!ptrs.has(e.pointerId)) return;                    // hovering pencil guard
     ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY,type:e.pointerType});
     if(dragging==='pinch'){const t=touchList();if(t.length<2||!pinch)return;
@@ -6191,6 +6481,9 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
     if(dragging==='line')endLine();
     if(dragging==='rect'){const wr=wrap.getBoundingClientRect();selectRect(rectStart[0],rectStart[1],last[0]-wr.left,last[1]-wr.top);rubber.style.display='none';rectStart=null;}
     dragging=null; dragId=null;}
+  // 1113: a walking finger ends here, and never reaches the drag's end (it was never a drag)
+  el.addEventListener('pointerup',e=>{ if(amWk.f.has(e.pointerId)){ amWkUp(e,false); e.stopImmediatePropagation(); } });
+  el.addEventListener('pointercancel',e=>{ if(amWk.f.has(e.pointerId)){ amWkUp(e,true); e.stopImmediatePropagation(); } });
   el.addEventListener('pointerup',endDrag);el.addEventListener('pointercancel',endDrag);
   el.addEventListener('contextmenu',e=>e.preventDefault());
   el.style.touchAction='none';
@@ -7470,7 +7763,7 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
   // hidden layer is still measured and saved, drops out of the alternating triangles,
   // and marking on it does not show it again (Eli's ruling).
   function amEye(shown,toggle){
-    const e=document.createElement('i'); e.className='eye'+(shown?'':' off'); e.textContent='👁';
+    const e=document.createElement('i'); e.className='eye'+(shown?'':' off');   // 1117: a drawing in line (each page's .eye), not a character
     e.title=shown?'השכבה מוצגת · '+AM_TAP_WORD+' מסתירה אותה (תצוגה בלבד — המדידה נשארת)'
                  :'השכבה מוסתרת · '+AM_TAP_WORD+' מציגה אותה';
     e.onclick=ev=>{ev.stopPropagation();toggle();};
