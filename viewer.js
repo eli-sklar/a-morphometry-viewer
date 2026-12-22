@@ -504,7 +504,7 @@ function amAboutMount(btn,ver){
 }
 // 536 (14/10): viewer.js carries its own version — the page's number (#ver) is index.html's, and the two could part in a
 // cache; the About line shows both ("גרסה 47 · קוד 47"), so a gap shows at once
-const VIEWER_JS_VER=82;
+const VIEWER_JS_VER=83;
 amAboutMount($('logoBtn'),{what:'צפיין האייפד',version:((($('ver')||{}).textContent||'').replace(/[^0-9.]+/g,'')||'?')+' · קוד '+VIEWER_JS_VER});
 /* 520 (Eli, 13/10: "המקלדת חזרה להיות הקטנה (ומעצבנת)" — the notes app's is the large one, a reverse pinch does not help, no
    keyboard is paired, a fresh start keeps it small): a TEMPORARY keyboard check, opened from the About box only (453's
@@ -2539,15 +2539,20 @@ mat.onBeforeCompile=sh=>{
               if(d2<B[k]) B[k]=d2; } } } } }
     // the sub-face's own start, and the face-level acts in their place among the strokes
     let f=(en&&en.st)?(en.st(en.cur)?-CC_BIG:CC_BIG):Infinity;
-    const FOP=ix.fops; let fi=0;
+    const FOP=ix.fops; let fi=0, sure=true;   // 1168: see ix.raw below
     for(let q=0;q<=nt;q++){ const kb=(q<nt)?T[q]:Infinity;
       while(fi<FOP.length&&FOP[fi]<kb){ const fo=ops[FOP[fi]];
-        if(fo.t==='minus') f=ccMinus(fo,en?en.cur:-1,f,x,y,z);
+        if(fo.t==='minus'){ f=ccMinus(fo,en?en.cur:-1,f,x,y,z); if(!en||fo.F.has(en.cur)) sure=false; }
         else{ const v=fo.m.get(en?en.cur:-1); if(v!==undefined) f=(v>0)?-CC_BIG:CC_BIG; } fi++; }
       if(q===nt) break;
       const op=ops[T[q]], r=op.r, d2=B[T[q]];
-      let g=(d2>4*r*r)?r:Math.sqrt(d2)-r; if(op.k){ const gk=amCropKField(op,x,y,z); if(gk>g) g=gk; }   // 721: the stroke's own crops
+      let g=(d2>4*r*r)?r:Math.sqrt(d2)-r; if(op.k){ sure=false; const gk=amCropKField(op,x,y,z); if(gk>g) g=gk; }   // 721: the stroke's own crops
       f=(op.s>=0)?Math.min(f,g):Math.max(f,-g); }
+    // 1168: how far the line surely is from this point, before the value is held within the least radius (709, below): every
+    // stroke's term moves by no more than the way moved, and so do their min and max, so the value itself is such a distance;
+    // a stroke the point does not find is farther than the largest radius (its dabs are past the 27 cells, 2·rmax), so the
+    // distance is held to that. -1 where it is not known: a stroke cut by crops of its own, a sub-face a minus act covers
+    ix.raw=sure?Math.min(Math.abs(f),ix.cs/2):-1;
     // 709 (14/12, "קבלת הכול" of 8 thin regions: every other one measured 0 or a whole sub-face): a point whose layer cells
     // find none of the strokes kept the start, CC_BIG, where the direct field gives the nearest additive stroke's r (farPos) —
     // a far corner read 1000 for 0.02, the corner gate (ccPlanG, |v|<el) skipped the sub-face, and a thin stroke crossing it
@@ -2558,6 +2563,11 @@ mat.onBeforeCompile=sh=>{
     // edges asked), and where every stroke is found — the same to the last bit. Infinity stays Infinity
     return f>ix.farPos?ix.farPos:(f<-ix.farNeg?-ix.farNeg:f);
   }
+  // 1168 (Eli: the brush stopped for seconds under the hand since 1.8.16): a and b — how far the line surely is from an
+  // edge's two ends (ix.raw of ccFieldIx). Together more than the edge's length, no point of it can be on the line: the
+  // edge is not probed. Since 709 the corner gate (ccPlanG) passed at nearly every sub-face inside a marked area and round
+  // it, and each was probed along its edges — most of the time of a stroke's cut, up to five times 1.8.13's
+  function ccEdgeFar(A,B,a,b){ return a>=0&&b>=0&&a+b>1.000001*Math.hypot(B[0]-A[0],B[1]-A[1],B[2]-A[2]); }
   // 709 (14/12, the coordinator's go: "החישוב המלא לא איטי יותר מ-master"): the corner gate that knows the index. Since a
   // corner whose cells find no stroke reads the least radius (ccFieldIx), not 1000, the gate (|v| below the face's long edge)
   // passes at nearly every face in the layer's box, and its edges were probed — Yad Kennedy's whole cut 86 -> 131 s. An
@@ -2860,7 +2870,8 @@ mat.onBeforeCompile=sh=>{
         if(!inb) continue;
         // 710א: a seed of the ring (amMarkLocalG) is on the line as its piece was cut — its corners and its bite are the piece's
         if(en.fix&&en.fix.has(f)){ const pc=en.pcs.get(f); if(pc&&pc.fv){ mixed.add(f); fv.set(f,pc.fv); if(pc.bt) bitten.add(f); continue; } }
-        const v=[0,1,2].map(c=>ccField(en,pos[o+c*3],pos[o+c*3+1],pos[o+c*3+2]));
+        const IX=en._ix, w=[-1,-1,-1];   // 1168: how far the line surely is from each corner (ccEdgeFar); -1 — not known
+        const v=[0,1,2].map(c=>{ if(IX) IX.raw=-1; const q=ccField(en,pos[o+c*3],pos[o+c*3+1],pos[o+c*3+2]); if(IX&&!en.k) w[c]=IX.raw; return q; });
         const n=(v[0]<=0)+(v[1]<=0)+(v[2]<=0);
         if(n>0&&n<3){ mixed.add(f); fv.set(f,v); continue; }
         // corners that agree may hide an edge the shape enters and leaves (crop_clip.py)
@@ -2868,8 +2879,9 @@ mat.onBeforeCompile=sh=>{
         const el=Math.max(Math.hypot(P[1][0]-P[0][0],P[1][1]-P[0][1],P[1][2]-P[0][2]),
                           Math.hypot(P[2][0]-P[1][0],P[2][1]-P[1][1],P[2][2]-P[1][2]),
                           Math.hypot(P[0][0]-P[2][0],P[0][1]-P[2][1],P[0][2]-P[2][2]));
-        if(Math.min(Math.abs(v[0]),Math.abs(v[1]),Math.abs(v[2]))<el&&ccIxReach(en,P))   // 709: and a dab within reach of it
-          for(let i=0;i<3;i++) if(ccEdgeCrossings(P[i],P[(i+1)%3],v[i],v[(i+1)%3],en).length){
+        const far=[0,1,2].map(i=>ccEdgeFar(P[i],P[(i+1)%3],w[i],w[(i+1)%3]));   // 1168: an edge the line cannot reach is not probed
+        if(!(far[0]&&far[1]&&far[2])&&Math.min(Math.abs(v[0]),Math.abs(v[1]),Math.abs(v[2]))<el&&ccIxReach(en,P))   // 709: and a dab within reach of it
+          for(let i=0;i<3;i++) if(!far[i]&&ccEdgeCrossings(P[i],P[(i+1)%3],v[i],v[(i+1)%3],en).length){
             mixed.add(f); fv.set(f,v); bitten.add(f); break; }
         if(!mixed.has(f)&&((n===3&&S[f])||(n===0&&erased.has(f)))) whole.push(f); }   // 670e: or erased whole by the layer
       if(!cand){ for(const f of en.faces) if(f<N&&!mixed.has(f)) removed[f]=1; }   // whole, as before
@@ -2971,11 +2983,15 @@ mat.onBeforeCompile=sh=>{
             for(const f of F){ const n1=nrm.get(f); if(Math.abs(n1[0]*nx+n1[1]*ny+n1[2]*nz)/nl<=CC_FOLD) return false; }
             return true; };
           const Rn=d+reach, Rg=op.r+el, RR=Math.max(Rn,Rg);
-          for(let ix=Math.floor((x-RR)/CELL);ix<=Math.floor((x+RR)/CELL)&&ok;ix++) for(let iy=Math.floor((y-RR)/CELL);iy<=Math.floor((y+RR)/CELL)&&ok;iy++)
-            for(let iz=Math.floor((z-RR)/CELL);iz<=Math.floor((z+RR)/CELL)&&ok;iz++){ const A=grid.get(ckey(ix,iy,iz)); if(!A) continue;
+          // 1184 (ד2): of the cube's cells only those the ball of RR can meet, in the same order — a sub-face is in the cell of
+          // its centre, and a centre past RR passes neither test (RM: a margin over the rounding of the cells' bounds)
+          const RM=RR*(1+1e-9)+1e-4, RM2=RM*RM, ax1=Math.floor((x+RR)/CELL), ay0=Math.floor((y-RR)/CELL), ay1=Math.floor((y+RR)/CELL), az0=Math.floor((z-RR)/CELL), az1=Math.floor((z+RR)/CELL);
+          for(let ix=Math.floor((x-RR)/CELL);ix<=ax1&&ok;ix++){ const ex=Math.max(ix*CELL-x,x-(ix+1)*CELL,0), ry2=RM2-ex*ex; if(ry2<0) continue; const ry=Math.sqrt(ry2);
+            for(let iy=Math.max(ay0,Math.floor((y-ry)/CELL)),iy1=Math.min(ay1,Math.floor((y+ry)/CELL));iy<=iy1&&ok;iy++){ const ey=Math.max(iy*CELL-y,y-(iy+1)*CELL,0), rz2=ry2-ey*ey; if(rz2<0) continue; const rz=Math.sqrt(rz2);
+            for(let iz=Math.max(az0,Math.floor((z-rz)/CELL)),iz1=Math.min(az1,Math.floor((z+rz)/CELL));iz<=iz1&&ok;iz++){ const A=grid.get(ckey(ix,iy,iz)); if(!A) continue;
               for(const g of A){ if(g>=N) continue; const dx=cen[g*3]-x, dy=cen[g*3+1]-y, dz=cen[g*3+2]-z, q2=dx*dx+dy*dy+dz*dz;
                 if(q2<=Rn*Rn&&!other(g)){ ok=false; break; }
-                if(q2<=Rg*Rg&&!S[g]){ en.cur=g; if(ccField(en,cen[g*3],cen[g*3+1],cen[g*3+2])<0){ ok=false; break; } } } }   // the guard
+                if(q2<=Rg*Rg&&!S[g]){ en.cur=g; if(ccField(en,cen[g*3],cen[g*3+1],cen[g*3+2])<0){ ok=false; break; } } } } } }   // the guard
           if(ok){ const LI=amLongIn(longF,x-d,y-d,z-d,x+d,y+d,z+d);   // 742 (2): only those whose box can meet the dab's (amLongIn)
             for(let n=0,ne=LI?LI.length:longF.length;n<ne;n++){ const lf=longF[LI?LI[n]:n]; if(lf.lo[0]>x+d||lf.hi[0]<x-d||lf.lo[1]>y+d||lf.hi[1]<y-d||lf.lo[2]>z+d||lf.hi[2]<z-d) continue;
             if(!other(lf.f)){ ok=false; break; } } }   // the long ones, by their box: their centres may lie past the reach
@@ -3199,6 +3215,7 @@ mat.onBeforeCompile=sh=>{
   function* amMarkLocalG(T,pts,rmax,keep,whole){
     let yk=0;
     if(!whole&&typeof amCutLocal!=='undefined') amCutLocal=true;   // 706ב: a cut near a place — a report's sheet asks for the whole cut again (amCutFresh)
+    if(!whole&&T._ln!==0) T._ln=2;   // 1171
     if(!T.band){ T.band=new Set(); T.pieces=new Map(); }
     if(!amHasBalls(T)){ for(const f of T.band) recolorFace(f); T.band.clear(); T.pieces.clear(); return; }
     let rg=ccReachG(), rr=rg.next(); while(!rr.done){ yield 0; rr=rg.next(); }
@@ -3298,17 +3315,34 @@ mat.onBeforeCompile=sh=>{
   // amLongIn: the numbers in L of the faces whose box may meet [lo, hi] — every one that does, perhaps a few that do not
   // (the caller's own test decides), ascending (the order they are in L). null: a box with more cells than the index —
   // the caller looks at all of them, as before; and a box that is not a box (NaN, lo above hi) the same
+  // 1184 (Eli, 21/12: "כן, לבנות"): a model of large triangles (edges of 1.8 m) put nearly all its long faces in that list,
+  // and every question got all of them, copied and sorted (683's own sub-face: 2.7 s of 9.6 in a stroke). Two coarser
+  // levels now hold them — cells of 60 cm, then of 2.4 m, each a face over at most 64 of its cells — and the list keeps
+  // only what fits neither. A level is asked by its cells when the box has fewer than it holds, or else it gives all it
+  // holds; null only when no level is asked by its cells (with no long face over 64 cells: as before). The same answer:
+  // every face whose box meets the box is still given, and the caller's own test decides
+  var AM_LONG_UP=[0.6, 2.4];
   function amLongIx(L){
     if(L.__amIx) return L.__amIx;
-    const CS=0.15, m=new Map(), big=[];
+    const CS=0.15, m=new Map(), big=[], up=AM_LONG_UP.map(c=>({CS:c, m:new Map()}));
     for(let n=0;n<L.length;n++){ const q=L[n];
       const x0=Math.floor(q.lo[0]/CS), x1=Math.floor(q.hi[0]/CS), y0=Math.floor(q.lo[1]/CS), y1=Math.floor(q.hi[1]/CS),
             z0=Math.floor(q.lo[2]/CS), z1=Math.floor(q.hi[2]/CS), nc=(x1-x0+1)*(y1-y0+1)*(z1-z0+1);
-      if(!(nc>=1&&nc<=64)){ big.push(n); continue; }
+      if(!(nc>=1&&nc<=64)){ if(!amLongUp(up,q,n)) big.push(n); continue; }
       for(let x=x0;x<=x1;x++) for(let y=y0;y<=y1;y++) for(let z=z0;z<=z1;z++){ const k=ckey(x,y,z); let A=m.get(k); if(!A){ A=[]; m.set(k,A); } A.push(n); } }
-    const ix={CS:CS, m:m, big:big, seen:new Int32Array(L.length), st:0};
+    const ix={CS:CS, m:m, up:up, big:big, seen:new Int32Array(L.length), st:0};
     Object.defineProperty(L,'__amIx',{value:ix, enumerable:false, configurable:true});
     return ix;
+  }
+  // 1184: a face too large for the cells of 15 cm, into the first coarser level where its box covers at most 64 cells
+  function amLongUp(up,q,n){
+    for(const U of up){ const C=U.CS;
+      const x0=Math.floor(q.lo[0]/C), x1=Math.floor(q.hi[0]/C), y0=Math.floor(q.lo[1]/C), y1=Math.floor(q.hi[1]/C),
+            z0=Math.floor(q.lo[2]/C), z1=Math.floor(q.hi[2]/C), nc=(x1-x0+1)*(y1-y0+1)*(z1-z0+1);
+      if(!(nc>=1&&nc<=64)) continue;
+      for(let x=x0;x<=x1;x++) for(let y=y0;y<=y1;y++) for(let z=z0;z<=z1;z++){ const k=ckey(x,y,z); let A=U.m.get(k); if(!A){ A=[]; U.m.set(k,A); } A.push(n); }
+      return true; }
+    return false;
   }
   function amLongIn(L,lx,ly,lz,hx,hy,hz){
     if(!L.length) return null;
@@ -3316,47 +3350,74 @@ mat.onBeforeCompile=sh=>{
     const ix=amLongIx(L), CS=ix.CS;
     const x0=Math.floor(lx/CS), x1=Math.floor(hx/CS), y0=Math.floor(ly/CS), y1=Math.floor(hy/CS), z0=Math.floor(lz/CS), z1=Math.floor(hz/CS);
     const nc=(x1-x0+1)*(y1-y0+1)*(z1-z0+1);
-    if(!(nc>=1&&nc<=ix.m.size)) return null;
+    if(!(nc>=1)) return null;
+    // 1184: each coarser level that holds faces — by its cells, or all of it
+    const UQ=[]; let byCells=nc<=ix.m.size;
+    for(const U of ix.up){ if(!U.m.size) continue; const C=U.CS;
+      const u=[Math.floor(lx/C), Math.floor(hx/C), Math.floor(ly/C), Math.floor(hy/C), Math.floor(lz/C), Math.floor(hz/C)];
+      const un=(u[1]-u[0]+1)*(u[3]-u[2]+1)*(u[5]-u[4]+1), uc=un>=1&&un<=U.m.size; if(uc) byCells=true; UQ.push([U, uc, u]); }
+    if(!byCells) return null;
     const st=++ix.st, S=ix.seen, out=ix.big.slice();
     for(const n of ix.big) S[n]=st;
+    if(nc<=ix.m.size){
     for(let x=x0;x<=x1;x++) for(let y=y0;y<=y1;y++) for(let z=z0;z<=z1;z++){ const A=ix.m.get(ckey(x,y,z)); if(!A) continue;
-      for(let j=0;j<A.length;j++){ const n=A[j]; if(S[n]!==st){ S[n]=st; out.push(n); } } }
+      for(let j=0;j<A.length;j++){ const n=A[j]; if(S[n]!==st){ S[n]=st; out.push(n); } } } }
+    else for(const A of ix.m.values()) for(let j=0;j<A.length;j++){ const n=A[j]; if(S[n]!==st){ S[n]=st; out.push(n); } }
+    for(const [U, uc, u] of UQ){
+      if(uc){ for(let x=u[0];x<=u[1];x++) for(let y=u[2];y<=u[3];y++) for(let z=u[4];z<=u[5];z++){ const A=U.m.get(ckey(x,y,z)); if(!A) continue;
+        for(let j=0;j<A.length;j++){ const n=A[j]; if(S[n]!==st){ S[n]=st; out.push(n); } } } }
+      else for(const A of U.m.values()) for(let j=0;j<A.length;j++){ const n=A[j]; if(S[n]!==st){ S[n]=st; out.push(n); } } }
     out.sort((a,b)=>a-b);
     return out;
   }
   function amOpPts(op){ if(op.t==='balls') return op.c;
     const p=[]; for(const f of (op.t==='minus'?op.F:op.m.keys())) p.push(cen[f*3],cen[f*3+1],cen[f*3+2]); return p; }
+  // 1181 (Eli, 17/12: "כן, לבנות"): Ctrl+Z or Ctrl+Y pressed while the line is being cut (an opening, a threshold, a training). It
+  // did nothing and said nothing. A step back stands on a whole line, so it waits for the cut's end (amCutWhenDone; a cut asked
+  // again takes it along) and the panel says so. One press waits: a second press of the same, or a held key, is the same one;
+  // the other direction takes it back. It runs only if the step on the top is still the one that was there at the press
+  var amHistW=null;
+  function amHistWaits(){ return !!(amHistW&&amCutJob&&amCutJob.wait.indexOf(amHistW.fn)>=0); }
+  function amHistWait(fwd){
+    if(typeof amAdaOwnUndo!=='undefined'&&amAdaOwnUndo) return;   // Ada's own step back is answered at once: busy
+    if(amHistWaits()){ if(amHistW.fwd===fwd) return;
+      amCutJob.wait.splice(amCutJob.wait.indexOf(amHistW.fn),1); amHistW=null; amCutUI(true,amCutJob.f); return; }
+    const S=fwd?redoStack:undoStack, W={fwd:fwd, e:S[S.length-1]};
+    W.fn=()=>{ if(amHistW===W) amHistW=null; const Q=fwd?redoStack:undoStack; if(Q[Q.length-1]===W.e){ if(fwd) redo(); else undo(); } };
+    amHistW=W; amCutJob.wait.push(W.fn); amCutUI(true,amCutJob.f); }
   // 638: a face-level act (an accepted proposal, a grow, an erase) moves no line — it turns whole sub-faces on or off; a
   // sub-face its cut finds on the line before it, still crossed, stays on it (amMarkLocalG `keep`)
   function amMarkAt(T,op){ const p=amOpPts(op); if(p.length) amMarkLocal(T,p,op.t==='balls'?op.r:0,op.t!=='balls'); }   // 651ב: a minus as a face-level act — the line near it stays
   // the whole layer: after a threshold, a learning, a load — every stroke's dabs at once
   function* amMarkFullG(T){   // 555: as steps (amMarkLocalG); amMarkFull runs it to the end at once
     if(T.band) for(const f of T.band) recolorFace(f);
-    T.band=new Set(); T.pieces=new Map();
-    if(!amHasBalls(T)) return;
+    T.band=new Set(); T.pieces=new Map(); T._ln=0;   // 1171: what the line is — 0: not a whole one yet, 1: cut whole, 2: near its strokes since
+    if(!amHasBalls(T)){ T._ln=1; return; }
     const pts=[]; let rmax=0;
     for(const op of T.ops){
       if(op.t==='minus'){ for(const f of op.F) pts.push(cen[f*3],cen[f*3+1],cen[f*3+2]); continue; }   // 651ב: its sub-faces are asked
       if(op.t!=='balls') continue; for(let i=0;i+2<op.c.length;i+=3) pts.push(op.c[i],op.c[i+1],op.c[i+2]);
       if(op.c.length) rmax=Math.max(rmax,op.r); amSeen.set(op,op.c.length); }
-    yield* amMarkLocalG(T,pts,rmax,undefined,true);
+    yield* amMarkLocalG(T,pts,rmax,undefined,true); T._ln=1;
   }
   function amMarkFull(T){ const g=amMarkFullG(T); while(!g.next().done){} }
   function* amMarkAllG(order){   // 555: every layer as steps, in this order; yields how far the whole has come (0..1)
+    let near=false;              // 1171: a layer's kept line was cut near its strokes only, not whole
     for(let i=0;i<order.length;i++){ const T=order[i]; if(!T.ops) T.ops=[];
       if(amCutJob&&amCutJob.gen) amCutJob.T=T;
       const sg=amSOfG(T); while(!sg.next().done) yield i/order.length;
-      if(typeof amLineFrom==='function'&&amLineFrom(T)) continue;   // 1069 (5): the measure screen at its open — the line kept, when it is of the same marks and acts
+      if(typeof amLineFrom==='function'&&amLineFrom(T)){ if(T._ln===2) near=true; continue; }   // 1069 (5): the measure screen at its open — the line kept, when it is of the same marks and acts
       const g=amMarkFullG(T); let r=g.next(); while(!r.done){ yield (i+(+r.value||0))/order.length; r=g.next(); } }
     colAttr.needsUpdate=true; flatAttr.needsUpdate=true; desAttr.needsUpdate=true;
     yield 1; amMarkDraw(); yield 1;
     if(amCutJob&&amCutJob.gen) amCutJob=null;   // the area is counted below, and no longer "…"
-    amCutLocal=false;   // 706ב: every layer is as a reopen would cut it
+    amCutLocal=near;   // 706ב: every layer is as a reopen would cut it — but the kept ones that were cut near their strokes (1171): a report cuts whole
     if(typeof amLineSend==='function') amLineSend();   // 1069 (5): and that line to the computer, for the next open
     updateArea(); invalidate();
   }
   function amMarkAll(){
     amMarkTimer=0; const w=amCutCancel(true).concat(amCutOrph.splice(0)); amCutUI(false);
+    if(typeof amLineWhole==='function') amLineWhole();   // 1171
     const g=amMarkAllG(types.slice()); while(!g.next().done){}
     for(const fn of w){ try{ fn(); }catch(e){ console.error(e); } }   // what waited for a job, now the cut is whole
   }
@@ -3412,7 +3473,7 @@ mat.onBeforeCompile=sh=>{
   function amCutCancel(keep){
     const J=amCutJob; if(!J) return [];
     amCutJob=null; try{ J.gen.return(); }catch(_){}   // a step still posted finds another job id, and does nothing
-    const T=J.T; if(T&&T.band){ const B=T.band; T.band=new Set(); T.pieces=new Map(); for(const f of B) recolorFace(f); }   // back whole
+    const T=J.T; if(T&&T.band){ const B=T.band; T.band=new Set(); T.pieces=new Map(); T._ln=0; for(const f of B) recolorFace(f); }   // back whole
     amCutLocal=true;   // 706ב: a layer is back whole — not the whole cut
     if(!keep){ amCutUI(false); amMarkDraw(); updateArea(); invalidate(); return []; }
     return J.wait;
@@ -3427,6 +3488,10 @@ mat.onBeforeCompile=sh=>{
   var amCutLocal=true;   // no whole cut yet
   function amCutFresh(fn){
     if(amMarkTimer){ clearTimeout(amMarkTimer); amMarkTimer=0; amCutLocal=true; }   // a whole cut was asked (amMarkSoon) and has not begun
+    // 1171: a kept line that was cut near its strokes is for the screen, not for a report: it is not taken here, and a cut already
+    // running (the opening's) that took one is followed by a whole one
+    if(typeof amLineWhole==='function') amLineWhole();
+    if(amCutJob){ amCutWhenDone(er=>{ if(!er&&amCutLocal) amCutFresh(fn); else fn(er); }); return; }
     if(!amCutJob&&amCutLocal) amCutStart();
     amCutWhenDone(fn);
   }
@@ -3447,7 +3512,7 @@ mat.onBeforeCompile=sh=>{
       P.innerHTML='<style>#amCutPanel #pmCount{display:none}</style>'
         +'<div style="width:108px;height:98px;overflow:hidden;position:relative"><div id="amCutPmIn" style="position:absolute;left:0;top:0;'
         +'width:286px;transform:scale(.378);transform-origin:0 0;display:flex;flex-direction:column;align-items:center"><div id="amCutPmOwn"></div></div></div>'
-        +'<div id="amCutTxt"></div>';
+        +'<div id="amCutTxt"></div><div id="amCutHist" style="display:none"></div>';
       document.body.appendChild(P); }
     P.style.display='flex';
     if(P.dataset.pm!=='1'){   // the drawing: this screen's own (the measurement screen has none), or the iPad's, once its veil is down
@@ -3460,6 +3525,8 @@ mat.onBeforeCompile=sh=>{
       if(typeof window.__pmStart==='function'&&into.querySelector('#planim')){ window.__pmStart('מכין את הסימונים',{progress:true,fps:12}); P.dataset.pm='1'; } }
     if(typeof window.__pmProgress==='function') window.__pmProgress(frac,Math.min(1,frac+0.05));
     const t=document.getElementById('amCutTxt'); if(t) t.textContent='מכין את הסימונים… '+Math.round(100*Math.max(0,Math.min(1,frac)))+'%';
+    const h=document.getElementById('amCutHist'), w=typeof amHistWaits==='function'&&amHistWaits();   // 1181
+    if(h){ h.style.display=w?'block':'none'; if(w) h.textContent=amHistW.fwd?'החזרה ממתינה':'הביטול ממתין'; }
   }
   function amMarkSoon(){ if(amMarkTimer) clearTimeout(amMarkTimer); amMarkTimer=setTimeout(amCutStart,120);   // 555: as a job over frames
     updateArea(); }   // 706: the areas read "…" from now — not the sub-faces whole (Har Sinay: 13.78 for a moment, then 13.76)
@@ -3495,8 +3562,9 @@ mat.onBeforeCompile=sh=>{
     const q=amPendQ; amPendQ=[];
     for(let i=0;i+1<q.length;i+=2){ if(lim===undefined||q[i+1]<=lim) recolorFace(q[i]); else amPendQ.push(q[i],q[i+1]); } }
   function amMarkTick(){
+    const more=typeof amFillRun==='function'&&!!amFillQ&&amFillQ.length>0&&!amFillRun(AM_FILL_MS);   // 1167: the walk between the samples goes on
     const t0=performance.now(); if(t0<amMarkHold) return;
-    amMarkDue=false;
+    amMarkDue=more;
     if(amLive&&types[amLiveT]){
       // 549: within the budget — what was not cut is cut at the next frame, and the frame is not lost
       if(!amMarkNear(types[amLiveT],(typeof AM_TICK_BUDGET!=='undefined')?AM_TICK_BUDGET:0)) amMarkDue=true;
@@ -3586,6 +3654,7 @@ mat.onBeforeCompile=sh=>{
     return false;
   }
   function amStrokeEnd(){
+    if(typeof amFillRun==='function'){ amFillRun(0); amFillAt=null; }   // 1167: the walk ends with the hand, before the line is closed
     if(!amLive) return;
     const T=types[amLiveT], op=amLive;
     if(T){ amMarkNear(T); if(typeof amPendFlush==='function') amPendFlush();   // 548: what the stroke marked since the last tick
@@ -3654,7 +3723,7 @@ mat.onBeforeCompile=sh=>{
     // Volume paint wins the pixel, SOLID. It was drawn as a dither on every other
     // sub-face, and the holes in it swallowed the edge of the marking — the one
     // thing the user has to see, because that edge becomes the skirt (Eli, 30/08).
-    if(typeof volPaint!=='undefined' && volPaint[f] && !(volMarkT&&volMarkT.band&&volMarkT.band.has(f))){
+    if(typeof volPaint!=='undefined' && volPaint[f] && !(volMarkT&&volMarkT.band&&volMarkT.band.has(f)) && !(volMarkT&&volMarkT.hid)){   // 1171: hidden with its layer
       const o0=f*9;
       for(let c=0;c<3;c++){colors[o0+c*3]=VOLC[0];colors[o0+c*3+1]=VOLC[1];colors[o0+c*3+2]=VOLC[2];
         flats[f*3+c]=volOp; dess[f*3+c]=volDes;}
@@ -3706,11 +3775,16 @@ mat.onBeforeCompile=sh=>{
   let roiOp=1.0; const selMask=new Uint8Array(0);   // the shared recolorFace reads them
   function amMarkLayers(){ const L=(typeof volMarkT!=='undefined'&&volMarkT)?types.concat([volMarkT]):types;
     return (typeof smLiveT!=='undefined'&&smLiveT)?L.concat([smLiveT]):L; }   // 325: no volume brush · 335: the smooth brush's line while it is down
-  function recolorAll(){if(typeof smRecolor==='function') smRecolor();   // 335ב: the copies take the layer's colour too
+  function recolorAll(still){if(typeof smRecolor==='function') smRecolor();   // 335ב: the copies take the layer's colour too
     if(!amShowT||amShowT.length!==N) amShowT=new Uint8Array(N);   // 545: which layer each sub-face shows (recolorFace)
     for(let f=0;f<N;f++)recolorFace(f);colAttr.needsUpdate=true;flatAttr.needsUpdate=true;desAttr.needsUpdate=true;updateArea();
     if(!amOpShownM) amOpShownM=new WeakMap(); for(const T of types) amOpShownM.set(T,T.op);   // 545: the opacity drawn
-    if(typeof amMarkDraw==='function'){ amMarkDraw(); amMarkSoon(); }}   // 324: the line follows whatever changed
+    if(typeof amMarkDraw==='function'){ amMarkDraw(); if(!still||amCutOwed()) amMarkSoon(); }}
+  // 1181: `still` — what changed is which layers there are, or a colour: no layer's marks, acts, smoothing or hides. The cut
+  // of a layer reads those and the model (amLineStamp), never another layer, so every line on the screen is already what a
+  // cut would make, and only the paint follows. A cut that is running or waiting, or a layer whose line is not whole yet
+  // (one a stop put back): as before
+  function amCutOwed(){ return !!(amCutJob||amMarkTimer)||types.some(T=>!T._ln&&amHasBalls(T)); }   // 324: the line follows whatever changed
   // 545 (Eli, 19/10: "שינוי השקיפות של הסימונים לוקח זמן חריג ותוקע את המחשב"; "בטח שיכנס הלילה"): the area layer's
   // opacity, alone. The wheel ran recolorAll on every step — every sub-face (1.57M on his work), the colour, cover and
   // design arrays whole to the card, the area counted again, every ring rebuilt, and (amMarkSoon) every stroke of the
@@ -4124,9 +4198,8 @@ mat.onBeforeCompile=sh=>{
     sp.renderOrder=1000; return sp;
   }
   function rulRebuild(){
-    for(let i=rulGroup.children.length-1;i>=0;i--){
-      const o=rulGroup.children[i]; forgetOnScreen(o); rulGroup.remove(o);
-      if(o.geometry)o.geometry.dispose();
+    for(const o of amGroupOut(rulGroup)){
+      if(o.geometry&&o.geometry!==amPtBall.g)o.geometry.dispose();
       if(o.material){if(o.material.map)o.material.map.dispose();o.material.dispose();}
     }
     rulGroup.userData.amThru=true;      // 722: in a see-through model the whole group is drawn in (2a) once (amSeeRender)
@@ -4152,7 +4225,7 @@ mat.onBeforeCompile=sh=>{
       const _lm=()=>({color:col,depthTest:false,transparent:true,opacity:_op});
       for(const q of rulPts){
         if(q.t!==T.id) continue;
-        const m=new THREE.Mesh(new THREE.SphereGeometry(1,14,10),
+        const m=new THREE.Mesh(amPtBall(),
           amLineMat(new THREE.MeshBasicMaterial(_lm()),_wh.has(q.id)));
         m.position.set(q.x,q.y,q.z); m.renderOrder=999;
         rulGroup.add(m); keepOnScreen(m,RUL_PT_K);
@@ -4363,6 +4436,13 @@ mat.onBeforeCompile=sh=>{
   function keepOnScreen(obj,k,tag){SCREEN_FIXED.push({obj:obj,k:k,tag:!!tag});return obj;}
   function forgetOnScreen(obj){for(let i=SCREEN_FIXED.length-1;i>=0;i--)
     if(SCREEN_FIXED[i].obj===obj) SCREEN_FIXED.splice(i,1);}
+  // 1163 (16/12: hundreds of polygons took 5.8 GB of the graphics process — a ball and a line of its own for every point,
+  // ~150 KB each, of a content of 7): every point of the polygons and of the ruler is drawn from ONE ball, which is never
+  // disposed of; a group that is built again is emptied in one pass, not a search of both lists for every object
+  function amPtBall(){ return amPtBall.g||(amPtBall.g=new THREE.SphereGeometry(1,14,10)); }
+  function amGroupOut(G){ const out=G.children.slice(), S=new Set(out); let n=0;
+    for(const f of SCREEN_FIXED) if(!S.has(f.obj)) SCREEN_FIXED[n++]=f;
+    SCREEN_FIXED.length=n; G.children.length=0; for(const o of out) o.parent=null; return out; }
   function rescaleFixed(){
     if(typeof tagRescale==='function') tagRescale();   // 332: the tags keep their own list
     for(const f of SCREEN_FIXED){
@@ -5006,7 +5086,7 @@ mat.onBeforeCompile=sh=>{
     const t=smLiveT||smBegin(); if(!t) return;
     const rc=el.getBoundingClientRect();
     ray.setFromCamera(new THREE.Vector2(((e.clientX-rc.left)/rc.width)*2-1,-((e.clientY-rc.top)/rc.height)*2+1),camera);
-    const hit=ray.intersectObject(mesh,false); if(!hit.length) return;
+    const hit=e.hit||ray.intersectObject(mesh,false); if(!hit.length) return;   // 1167: e.hit — a point of the walk between two samples (amFillRun), cast already
     const p=hit[0].point, r2=brushR*brushR, seen=amSeenUnder(e,p), add=(mode!=='rem');
     { const c=smOp.c, n=c.length; if(!n||Math.hypot(p.x-c[n-3],p.y-c[n-2],p.z-c[n-1])>0.2*smOp.r) c.push(p.x,p.y,p.z); }
     const R=brushR+ccReach(), R2=R*R;
@@ -5020,7 +5100,7 @@ mat.onBeforeCompile=sh=>{
         if(d2>R2) continue;
         if(!add&&smEraseReg&&smEraseReg.has(f)){ const X=smRedAt(f,smOp); if(X.length) smRed.set(f,X); else smRed.delete(f); red=true; }   // 389
         if(add) t.X[f]=0;                                  // painted again: no longer held out
-        if(d2<=r2 && (!seen||seen.has(f)) && !smStroke.has(f)){
+        if(d2<=r2 && !smStroke.has(f) && (!seen||seen.has(f))){
           t.S[f]=add?1:0; smStroke.add(f); smLive[f]=1; recolorFace(f); ch=true; } } }
     const now=performance.now();
     if(now>=smMarkAt){ amMarkNear(t); amMarkDraw(); smMarkAt=performance.now()+16; ch=true; }
@@ -5052,6 +5132,7 @@ mat.onBeforeCompile=sh=>{
     return any;
   }
   function smStrokeEnd(){
+    if(typeof amFillStop==='function') amFillStop();   // 1167
     const s=smStroke, t=smLiveT, op=smOp, before=smBefore; smStroke=null; smOp=null; smBefore=null;
     if(!s) return;
     if(t) amMarkNear(t);
@@ -5426,10 +5507,9 @@ float amStippleA(float a, float lvl){
   let pgWait=setInterval(()=>{ if(!pgTexAt(0.5,0.5)) return; clearInterval(pgWait);
     if(polys.some(P=>P._fill&&!P._fill.wall&&P._fill.surf.length)) polyRebuild(); },500);
   function polyRebuild(){
-    for(let i=polyGroup.children.length-1;i>=0;i--){
-      const o=polyGroup.children[i]; forgetOnScreen(o); polyGroup.remove(o);
+    for(const o of amGroupOut(polyGroup)){
       if(o.userData&&o.userData.pgBody) amShellFree(o);   // 713: a body's corner lines
-      if(o.geometry)o.geometry.dispose();
+      if(o.geometry&&o.geometry!==amPtBall.g)o.geometry.dispose();
       if(o.material&&!(o.userData&&o.userData.amShared)){if(o.material.map)o.material.map.dispose();o.material.dispose();}
     }
     polyGroup.userData.amThru=true;     // 722: in a see-through model the whole group is drawn in (2a) once (amSeeRender)
@@ -5453,16 +5533,17 @@ float amStippleA(float a, float lvl){
       const _whole=open||(!!_grab&&_grab.ring===P);
       const _lm=()=>({color:col,depthTest:false,transparent:true,opacity:open?1:_op});
       for(const q of P.pts){
-        const m=new THREE.Mesh(new THREE.SphereGeometry(1,14,10),
+        const m=new THREE.Mesh(amPtBall(),
           amLineMat(new THREE.MeshBasicMaterial(_lm()),_whole));
         m.position.set(q[0],q[1],q[2]); m.renderOrder=999; m.userData.pgAt=P.at; m.userData.pgOpen=!!open;   // 545
         polyGroup.add(m); keepOnScreen(m,RUL_PT_K);
       }
-      const n=P.pts.length;
+      const n=P.pts.length, lp=[];
       for(let i=0;i+1<n||(!open&&i<n);i++){
-        const a=P.pts[i], b=P.pts[(i+1)%n];
-        const gm=new THREE.BufferGeometry().setFromPoints(amLinePts(a,b));   // 722: in short pieces — the pull is of the vertices
-        const ln=new THREE.Line(gm,amLineMat(new THREE.LineBasicMaterial(_lm()),_whole));
+        const s=amLinePts(P.pts[i],P.pts[(i+1)%n]);   // 722: in short pieces — the pull is of the vertices
+        for(let k=lp.length?1:0;k<s.length;k++) lp.push(s[k]); }
+      if(lp.length){                       // 1163: one line for the ring, not one for every side
+        const ln=new THREE.Line(new THREE.BufferGeometry().setFromPoints(lp),amLineMat(new THREE.LineBasicMaterial(_lm()),_whole));
         ln.renderOrder=999; ln.userData.pgAt=P.at; ln.userData.pgOpen=!!open; polyGroup.add(ln);   // 545
       }
       if(open) return;
@@ -5978,8 +6059,8 @@ float amStippleA(float a, float lvl){
       if(pf.length) amMarkLocal(T,pf,0,true); }
     if(G.size) amMarkDraw();
     inv.reverse(); colAttr.needsUpdate=true;flatAttr.needsUpdate=true;desAttr.needsUpdate=true;updateArea();return inv;}
-  const undo=()=>{if(typeof amHistFlush==='function')amHistFlush();if(undoStack.length&&!(typeof amCutJob!=='undefined'&&amCutJob)){redoStack.push(applyDiff(undoStack.pop()));updateHB();}};
-  const redo=()=>{if(typeof amHistFlush==='function')amHistFlush();if(redoStack.length&&!(typeof amCutJob!=='undefined'&&amCutJob)){undoStack.push(applyDiff(redoStack.pop()));updateHB();}};
+  const undo=()=>{if(typeof amHistFlush==='function')amHistFlush();if(undoStack.length&&typeof amCutJob!=='undefined'&&amCutJob) amHistWait(false); else if(undoStack.length){redoStack.push(applyDiff(undoStack.pop()));updateHB();}};
+  const redo=()=>{if(typeof amHistFlush==='function')amHistFlush();if(redoStack.length&&typeof amCutJob!=='undefined'&&amCutJob) amHistWait(true); else if(redoStack.length){undoStack.push(applyDiff(redoStack.pop()));updateHB();}};
   amHistHook=(e,at)=>{ if(at>=0&&at<undoStack.length) undoStack.splice(at,0,[e]); else undoStack.push([e]); redoStack.length=0; updateHB(); };   // 811 (D1): a crop the hand closed — a step
   function updateHB(){
     // 527: an open polygon is something to take back too — its last point (256), so ↶ is not dimmed while it is open
@@ -6046,7 +6127,7 @@ float amStippleA(float a, float lvl){
     const h=_amNavRay.intersectObject(mesh,false);
     return h.length?h[0].point.clone():null;
   }
-  function amApply(){ apply(); camera.updateMatrixWorld(); }
+  function amApply(){ if(amFillQ&&amFillQ.length) amFillRun(0); apply(); camera.updateMatrixWorld(); }   // 1167: what the hand passed over is marked in the view it was passed in
 function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=undefined; amPanK=undefined; }
   function amDepthOf(p){ camera.updateMatrixWorld(); return p.clone().sub(camera.position).dot(camera.getWorldDirection(new THREE.Vector3())); }
   function amWorldPerPx(depth){
@@ -6425,7 +6506,7 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
     else if(!amOnSurface(e)){ if(activeKind==='rul') rulEnd(); dragging='rot'; }
     else if(mode==='grow'){growAt(e);dragging=null;}
     // 329: the smoothed surface — a tag chooses the region the wheel acts on; else the brush
-    else if(activeKind==='area'&&areaTool===AM_SMOOTH){dragging='smpaint';smStroke=new Set();smPaintAt(e);}
+    else if(activeKind==='area'&&areaTool===AM_SMOOTH){dragging='smpaint';smStroke=new Set();amFillSm(e);}
     else if(activeKind==='area'&&areaTool===AM_POLY&&mode==='add'){
       polyAt(e);dragging=null;}
     else if(activeKind==='area'&&areaTool===AM_POLY&&mode==='rem'){
@@ -6433,7 +6514,7 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
     else if(activeKind==='rul'&&mode==='add'){rulAt(e);dragging=null;}
     else if(activeKind==='rul'&&mode==='rem'){rulEraseAt(e);dragging=null;}
     else if(activeKind==='len'&&mode==='add'){dragging='line';curLine=null;lineAt(e);}
-    else if(activeKind==='len'&&mode==='rem'){dragging='lerase';lineEraseAt(e);}
+    else if(activeKind==='len'&&mode==='rem'){dragging='lerase';amFillLn(e);}
     else if(activeKind==='cnt'&&mode==='add'){placeXAt(e);dragging=null;}
     else if(activeKind==='tag'){if(mode==='add')tagAt(e);dragging=null;}
     else if(activeKind==='cnt'&&mode==='rem'){dragging='xerase';eraseXAt(e);}
@@ -6461,14 +6542,14 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
     if(dragging==='rot'){amTurn(-dx*0.006,-dy*0.006);}
     else if(dragging==='pan'){amPan(dx,dy);}          // 814
     else if(dragging==='line'){ if(e.getCoalescedEvents){for(const ce of e.getCoalescedEvents())lineAt(ce);} else lineAt(e); }   // 548: as the measurement screen
-    else if(dragging==='lerase'){lineEraseAt(e);}
+    else if(dragging==='lerase'){amFillLn(e);}
     else if(dragging==='xerase'){eraseXAt(e);}
     else if(dragging==='grab'){amGrabMove(e);}
-    else if(dragging==='smpaint'){smPaintAt(e);}
+    else if(dragging==='smpaint'){amFillSm(e);}
     else if(dragging==='paint'){paintAtAll(e);}   // 548: every gathered sample
   });
   function endDrag(e){
-    amHoldClear();
+    amHoldClear(); if(typeof amFillStop==='function'&&dragging!=='paint') amFillStop();   // 1167: the area brush ends its own (amStrokeEnd)
     if(e){ ptrs.delete(e.pointerId); if(e.pointerId===dragId) dragId=null; }
     if(dragging==='pinch'){ if(touchList().length>=2)startPinch(); else {pinch=null;dragging=null;} return; }
     if(dragging==='grab')amGrabEnd();
@@ -6618,7 +6699,7 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
       // 721: the id of what is SEEN — the pass throws away what a display crop hides, and is drawn again when the crops change
       const crev=(typeof amCropRev!=='undefined')?amCropRev:0; if(typeof amCropMat==='function') amCropMat(AMID.mat);
       if(AMID.cam&&camera.matrixWorld.equals(AMID.cam)&&AMID.rt&&AMID.crev===crev) return true;
-      AMID.crev=crev;
+      AMID.crev=crev; AMID.no=new Set(); AMID.px=null; AMID.rd=0;   // 1168: what amSeenUnder keeps of a view goes with it
       const sz=renderer.getDrawingBufferSize(new THREE.Vector2());
       const W=Math.max(16,Math.min(2048,Math.round(sz.x))), H=Math.max(16,Math.min(2048,Math.round(sz.y)));
       if(!AMID.rt||AMID.rt.width!==W||AMID.rt.height!==H){
@@ -6652,11 +6733,15 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
     const x0=Math.max(0,Math.floor(X-rp)), y0=Math.max(0,Math.floor(Y-rp));
     const x1=Math.min(AMID.W-1,Math.ceil(X+rp)), y1=Math.min(AMID.H-1,Math.ceil(Y+rp));
     const w=x1-x0+1, h=y1-y0+1; if(w<1||h<1) return new Set();
-    const buf=new Uint8Array(4*w*h);
-    renderer.readRenderTargetPixels(AMID.rt,x0,y0,w,h,buf);
+    // 1168 (Eli: "תבנה את התיקונים הנדרשים לכל בעיות המהירות"): the picture is the view's, not the dab's — a second dab in the
+    // same view reads it whole, once, and the dabs after it read nothing from the card. AMID.no — set where the picture is
+    // drawn (amIdRender); a screen that draws its own has none, and reads its window as before
+    if(AMID.no&&!AMID.px&&AMID.rd++){ AMID.px=new Uint8Array(4*AMID.W*AMID.H); renderer.readRenderTargetPixels(AMID.rt,0,0,AMID.W,AMID.H,AMID.px); }
+    const all=AMID.px||null, buf=all||new Uint8Array(4*w*h), bw=all?AMID.W:w, bx=all?x0:0, by=all?y0:0;
+    if(!all) renderer.readRenderTargetPixels(AMID.rt,x0,y0,w,h,buf);
     const out=new Set(), r2=rp*rp, ids=new Int32Array(w*h);
     for(let j=0;j<h;j++) for(let i=0;i<w;i++){
-      const k=4*(j*w+i), f=(buf[k]|(buf[k+1]<<8)|(buf[k+2]<<16))-1;
+      const k=4*((by+j)*bw+bx+i), f=(buf[k]|(buf[k+1]<<8)|(buf[k+2]<<16))-1;
       ids[j*w+i]=(f>=0&&f<N)?f:-1;
       const dx=x0+i-X, dy=y0+j-Y; if(dx*dx+dy*dy>r2) continue;
       if(f>=0&&f<N) out.add(f);
@@ -6685,13 +6770,19 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
       for(let k=0;k<ids.length;k++){ const g=ids[k]; if(g>=0&&!seeds.has(g)){ seeds.add(g); E=Math.max(E,edge(g)); } }
       const T=Math.max(1.5*E, kp*(d+brushR));
       return amSurfNet(p,brushR+T,seeds,T); };
+    // 1168: a sub-face that owns no pixel and is not seen was asked again at every dab that passed over it. The answer is of
+    // the view alone — its own pixel, the owners around it and the way to them along the surface — as long as the window held
+    // all nine pixels and the search was not cut (by the net's edge, or by its 20,000 steps): such a "no" is kept for the view
+    const no=AMID.no||null, ball=f=>{ const x=cen[f*3]-p.x, y=cen[f*3+1]-p.y, z=cen[f*3+2]-p.z; return x*x+y*y+z*z<=brushR*brushR; };
     return {has:f=>{
       if(out.has(f)) return true;
+      if(no&&no.has(f)) return false;
       v.set(cen[f*3],cen[f*3+1],cen[f*3+2]).project(camera); if(v.z<-1||v.z>1) return false;
       const pi=Math.floor((v.x+1)*0.5*AMID.W)-x0, pj=Math.floor((v.y+1)*0.5*AMID.H)-y0, O=[];
       for(let dj=-1;dj<=1;dj++) for(let di=-1;di<=1;di++){ const i=pi+di, j=pj+dj;
         if(i<0||j<0||i>=w||j>=h) continue; const g=ids[j*w+i]; if(g>=0&&O.indexOf(g)<0) O.push(g); }
-      if(!O.length) return false;
+      const held=no&&(pi>=1||x0===0)&&(pj>=1||y0===0)&&(pi<=w-2||x1===AMID.W-1)&&(pj<=h-2||y1===AMID.H-1);
+      if(!O.length){ if(held) no.add(f); return false; }
       if(O.indexOf(f)>=0){ out.add(f); return true; }
       if(!net) net=mkNet();
       const i=net.loc.get(f); if(i===undefined) return false;
@@ -6700,8 +6791,11 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
       if(g>=0&&O.indexOf(g)>=0&&net.D[i]<=tol(f,g)){ out.add(f); return true; }
       // otherwise (the edge of a wall, a fold) a search of its own toward the owners around it, within their tolerance
       let tm=0; for(const q of O) tm=Math.max(tm,tol(f,q));
-      if(net.D[i]>tm&&tm<=net.T) return false;
-      if(net.reach(i,O,q=>tol(f,q),tm)){ out.add(f); return true; }
+      const keep=held&&tm<=net.T&&ball(f);
+      if(net.D[i]>tm&&tm<=net.T){ if(keep) no.add(f); return false; }
+      const way=net.reach(i,O,q=>tol(f,q),tm);
+      if(way){ out.add(f); return true; }
+      if(keep&&way===false) no.add(f);
       return false; }};
   }
   // 473/4: the surface around a dab of the flat brush, as a net of faces — the faces whose centroid is within R of p
@@ -6751,7 +6845,7 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
         for(let c=0;c<3;c++){ const vv=vid[i*3+c];
           for(let k=st[vv];k<st[vv+1];k++){ const j=fv[k]; if(j===i) continue;
             const nd=x+step(i,j); if(nd<=tm&&!(dd.get(j)<=nd)){ dd.set(j,nd); H.push(nd,j); } } } }
-      return false;
+      return n<20000?false:null;   // 1168: null — stopped by its steps, not an answer
     }
     return {loc:loc, D:D, lab:lab, T:T, reach:reach, M:M};
   }
@@ -6774,7 +6868,9 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
   if($('sFlat')) $('sFlat').onclick=()=>amSetShape('flat');
   function paintAt(e,hit0){
     if(typeof amCutJob!=='undefined'&&amCutJob) return;   // 555: waits for the whole layer's cut
-    const hit=hit0||castAt(e); if(!hit.length)return;   // 549: paintAtAll has cast it already
+    const hit=hit0||castAt(e);   // 549: paintAtAll has cast it already
+    if(!hit0&&typeof amFillRay==='function'){ amFillBy=null; amFillQ.length=0; amFillAt=amFillRay(e,amFillView()); amFillAt.hit=hit; }   // 1167: the press — the walk begins at it
+    if(!hit.length)return;
     const p=hit[0].point,r2=brushR*brushR;let ch=false;
     const val=(mode==='add')?1:-1;
     amStrokeDab(p); if(val<0&&smLevelOf(types[activeT])>0) smLiveHide(types[activeT].id,p,brushR);   // 433                               // 324: the stroke's balls
@@ -6787,9 +6883,9 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
       const a=grid.get(ckey(ix,iy,iz)); if(!a)continue;
       for(let n=0;n<a.length;n++){const f=a[n];
         const dx=cen[f*3]-p.x,dy=cen[f*3+1]-p.y,dz=cen[f*3+2]-p.z;
-        if(dx*dx+dy*dy+dz*dz<=r2&&(!seen||seen.has(f))&&!(hm&&hm[f])){
+        if(dx*dx+dy*dy+dz*dz<=r2&&!(hm&&hm[f])){
           { const M=types[activeT].manual;
-            if(M[f]!==val){recH(activeT,f);M[f]=val;amSUpd(activeT,f);
+            if(M[f]!==val&&(!seen||seen.has(f))){recH(activeT,f);M[f]=val;amSUpd(activeT,f);
               // 548: in a stroke of the line, the sub-face is coloured by the tick, after the line has taken it (amMarkTick) —
               // coloured here, it showed WHOLE across the line until the tick caught up; on the iPad, a frame or two.
               // 549: but one WHOLLY inside this ball (its three corners within 0.9r) is on no line — coloured at once; the
@@ -6804,23 +6900,86 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
     // (amStrokeEnd), by the same full count — a touch with no stroke (no ball line) still counts it here
     if(ch&&!amLive) updateArea();}
   // 548 (Eli: "משיכות רציפות יותר זה טוב"): every sample the browser gathered since the last event — a pencil gives 240 a
-  // second, the event comes at the screen's 60 — each with its own ball, so a fast stroke is one line and not beads
-  // (the tape, 14/08: "a quick hand leaves 4+ cm gaps"). The last sample is the event itself
+  // second, the event comes at the screen's 60 — so a fast stroke is one line and not beads
   // 549 (Eli, iPad 52: "המשיכה מעט איטית (לא מספיקה להתעדכן בזמן)"): a sample is a ball only when it has gone a quarter of
   // the radius from the last ball — balls that close cover nothing new (a dab of the line is 0.2r apart anyway), and a
   // pencil's 240 a second on a slow hand were four full balls a frame. The event's own sample always is one
-  var amPaintLast=null;
+  // 1167 (Eli, Yad Kennedy: "אני מקבל נקודות ולא משיכה רציפה"; "בכל מקרה אני רוצה שזה יהיה רציף"): the samples themselves
+  // are far apart when the hand is fast — 20 px and more, over a brush of 10 — and nothing stood between them. The way from
+  // one to the next is now walked on the screen (amFillRun), a ray for each step, so what is filled lies on the surface the
+  // hand passed over and nowhere else. The samples wait in a queue, and are walked in their order
+  var amPaintLast=null, amFillAt=null, amFillQ=[];
+  const AM_FILL_PX=6, AM_FILL_MS=6;   // the longest step on the screen; the walk's share of an event, and of a frame
   function paintAtAll(e){
     if(typeof amCutJob!=='undefined'&&amCutJob) return;   // 555: waits for the whole layer's cut
-    const L=(e&&e.getCoalescedEvents)?e.getCoalescedEvents():null;
-    if(!(L&&L.length>1)){ paintAt(e); return; }
-    const g2=(0.25*brushR)*(0.25*brushR);
-    for(let i=0;i<L.length;i++){ const ce=L[i], last=(i===L.length-1);
-      const hit=castAt(ce); if(!hit.length) continue;
-      const q=hit[0].point;
-      if(!last&&amPaintLast){ const dx=q.x-amPaintLast[0], dy=q.y-amPaintLast[1], dz=q.z-amPaintLast[2]; if(dx*dx+dy*dy+dz*dz<g2) continue; }
-      paintAt(ce,hit); amPaintLast=[q.x,q.y,q.z]; }
+    const L=(e&&e.getCoalescedEvents)?e.getCoalescedEvents():null, S=(L&&L.length>1)?L:[e], v=amFillView();
+    for(let i=0;i<S.length;i++){ const s=amFillRay(S[i],v); s.own=(i===S.length-1); amFillQ.push(s); }
+    if(!amFillRun(AM_FILL_MS)) amMarkDue=true;   // the rest at the next frame (amMarkTick), and all of it by the stroke's end
   }
+  // the view a sample was taken in: between two views there is no way on the screen, and nothing is filled
+  function amFillView(){ return camera.matrixWorld.elements.join()+'|'+camera.projectionMatrix.elements.join(); }
+  // a sample: its place on the screen, and its ray in the model — from o through q, the ray castAt sends. The point halfway
+  // between two samples on the screen has the ray halfway between theirs (all the q's lie on one plane before the camera),
+  // so a sample that waits is cast in the view it was taken in
+  function amFillRay(e,v){
+    const r=el.getBoundingClientRect(), x=((e.clientX-r.left)/Math.max(1,r.width))*2-1, y=-((e.clientY-r.top)/Math.max(1,r.height))*2+1;
+    ray.setFromCamera(new THREE.Vector2(x,y),camera);
+    const o=ray.ray.origin, q=camera.isOrthographicCamera?o.clone().add(ray.ray.direction):new THREE.Vector3(x,y,0.5).unproject(camera);
+    return {clientX:e.clientX, clientY:e.clientY, o:[o.x,o.y,o.z], q:[q.x,q.y,q.z], v:v, own:false, hit:null};
+  }
+  function amFillCast(s){
+    ray.ray.origin.set(s.o[0],s.o[1],s.o[2]); ray.ray.direction.set(s.q[0]-s.o[0],s.q[1]-s.o[1],s.q[2]-s.o[2]).normalize();
+    return ray.intersectObject(mesh,false);
+  }
+  function amFillMid(a,b){ const m=(p,q)=>[(p[0]+q[0])/2,(p[1]+q[1])/2,(p[2]+q[2])/2];
+    return {clientX:(a.clientX+b.clientX)/2, clientY:(a.clientY+b.clientY)/2, o:m(a.o,b.o), q:m(a.q,b.q), v:b.v, own:false, hit:null}; }
+  // is there something to ask between two neighbours of the walk? Over AM_FILL_PX on the screen — always (a pillar narrower
+  // than the gap between two samples is marked too). On the surface — while they are more than a quarter of the radius apart:
+  // the ball is due at a quarter, so two balls in a row are never more than half a radius apart. Down to a thirtieth of a
+  // pixel: what is still apart there is the edge of a near thing before a far one, and nothing is laid between them. At the
+  // edge of the model — to half a pixel
+  function amFillSplit(a,b,r){
+    const px=Math.hypot(b.clientX-a.clientX,b.clientY-a.clientY); if(px>AM_FILL_PX) return true;
+    const A=a.hit.length, B=b.hit.length; if(!A&&!B) return false; if(!A||!B) return px>0.5;
+    const p=a.hit[0].point, q=b.hit[0].point;
+    return px>1/30&&Math.hypot(q.x-p.x,q.y-p.y,q.z-p.z)>0.25*r;
+  }
+  // walks the queue, within `ms` (0 — to its end). -> is it done. The last ball is the line's own last dab, when there is a
+  // line: a sample that painted and was no dab (under 0.2r) is not counted, or the line's dabs would drift apart
+  function amFillRun(ms){
+    const t0=performance.now();
+    while(amFillQ.length){
+      if(typeof amCutJob!=='undefined'&&amCutJob){ amFillQ.length=0; amFillAt=null; return true; }   // 555
+      const b=amFillQ[0], a=amFillAt, by=(typeof amFillBy!=='undefined')?amFillBy:null, live=by?null:(typeof amLive!=='undefined')?amLive:null,
+            r=by?by.r():live?Math.min(brushR,live.r):brushR;
+      if(!b.hit) b.hit=amFillCast(b);
+      if(a&&a.v===b.v&&amFillSplit(a,b,r)) amFillQ.unshift(amFillMid(a,b));
+      else{ amFillQ.shift(); amFillAt=b;
+        if(b.hit.length){ const p=b.hit[0].point, l=by?by.c():live?live.c:null, c=l&&l.length?l:null, n=c?c.length:0, z=c?[c[n-3],c[n-2],c[n-1]]:amPaintLast;
+          if(b.own||!a||!z||Math.hypot(p.x-z[0],p.y-z[1],p.z-z[2])>=0.25*r){ if(by) by.put(b); else paintAt(b,b.hit); amPaintLast=[p.x,p.y,p.z]; } } }
+      if(ms&&amFillQ.length&&performance.now()-t0>ms) return false; }
+    return true;
+  }
+  // the same walk for the other brushes that mark as they are dragged (1167): `by` — how the brush is put at a point, its
+  // radius, and where its last ball was. Their press comes here too: the walk begins at it
+  var amFillBy=null;
+  function amFillAll(e,by){
+    if(amFillBy!==by){ amFillBy=by; amFillQ.length=0; amFillAt=null; amPaintLast=null; }
+    const L=(e&&e.getCoalescedEvents)?e.getCoalescedEvents():null, S=(L&&L.length>1)?L:[e], v=amFillView();
+    for(let i=0;i<S.length;i++){ const s=amFillRay(S[i],v); s.own=(i===S.length-1); amFillQ.push(s); }
+    if(!amFillRun(by.ms)) amMarkDue=true;
+  }
+  // the hand lifted: what waits is walked, and the next press begins a walk of its own
+  function amFillStop(){ amFillRun(0); amFillAt=null; amFillBy=null; }
+  // the smoothed surface's brush (433): its ball is smOp's, made at the first point
+  function amFillSm(e){ amFillAll(e,amFillSm.by||(amFillSm.by={ms:AM_FILL_MS, r:()=>smOp?smOp.r:brushR, c:()=>smOp?smOp.c:null, put:b=>smPaintAt(b)})); }
+  // the tapes' eraser: it has no ball line, so the last point it was put at is kept (amPaintLast). What one event erased is
+  // one step of the history (a piece made and cut again within it is in neither the before nor the after)
+  function amFillLn(e){ const n0=undoStack.length;
+    amFillAll(e,amFillLn.by||(amFillLn.by={ms:0, r:()=>Math.max(0.02,lineW*2), c:()=>null, put:b=>{ eraseLineAt(b.hit[0].point); invalidate(); }}));
+    if(undoStack.length>n0+1){ const all=[].concat(...undoStack.splice(n0)), made=new Set(all.filter(d=>d[0]==='L+').map(d=>d[1]));
+      const gone=new Set(all.filter(d=>d[0]==='L-'&&made.has(d[1])).map(d=>d[1]));
+      const step=all.filter(d=>!gone.has(d[1])); if(step.length) undoStack.push(step); updateHB(); } }
 
   /* ---- length stroke: sample the pencil path into a surface polyline ---- */
   function lineEraseAt(e){const hit=castAt(e); if(!hit.length)return;
@@ -7342,10 +7501,10 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
   function amProbOld(p){ p=+p; if(!(p>0)) return 0; if(p>=1) return 1;
     const x=p*65535, r=Math.round(x); if(Math.abs(x-r)<1e-6) return r/65535;
     return (Math.fround(p)>p?Math.ceil(x):Math.floor(x))/65535; }
-  function typeState(T){
+  function typeState(T,lean){   // lean: getSheet's
     const m=[], ov=[];
-    for(let f=0;f<N;f++){
-      if(T.manual[f]!==0) m.push([f,T.manual[f]]);
+    if(!lean||T.faceThr) for(let f=0;f<N;f++){
+      if(!lean&&T.manual[f]!==0) m.push([f,T.manual[f]]);
       if(T.faceThr && !isNaN(T.faceThr[f])) ov.push([f,Math.round(T.faceThr[f]*1000)/1000]);
     }
     return {id:T.id, name:T.name, color:T.hex, thr:T.thr, op:T.op, hid:!!T.hid, repHid:!!T.repHid,
@@ -7357,9 +7516,11 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
             // 677 (675ב learns a sub-face): the probabilities a sub-face, uint16 in base64 — encoded once a learning
             probS:T.hasProb&&T.prob?amProbS(T.prob):null};
   }
-  function getSheet(withDerived){
+  // lean (1168): for the comparison with what the computer holds (amSrvDiff) — without the lists it does not read: each layer's
+  // marked sub-faces (it compares the marks themselves) and the widened zone (derived). Never a sheet to save, send or show
+  function getSheet(withDerived,lean){
     smSyncNow();   // 433: the regions are the brush's marking as it is now
-    const t0=typeState(types[0]);
+    const t0=typeState(types[0],lean);
     const H=amSheetHost();   // 349: what the product gives the sheet — its layout counts, its volume layers, its identity
     // The zone that travels back to the training stage is DERIVED: what the user painted,
     // widened by every face carrying an area mark. A repair marked outside the zone must not
@@ -7369,8 +7530,8 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
     // consume neither features nor sub-face resolution (decision 84).
     const rp=[];for(let fo=0;fo<FO;fo++)if(roi[OFF[fo]])rp.push(fo);   // painted, per original face
     const mkf=new Uint8Array(FO);
-    for(const T of types){const M=T.manual; for(let s=0;s<N;s++) if(M[s]===1) mkf[FACEOF[s]]=1;}
-    const rf=[];for(let fo=0;fo<FO;fo++)if(roi[OFF[fo]]||mkf[fo])rf.push(fo);
+    if(!lean) for(const T of types){const M=T.manual; for(let s=0;s<N;s++) if(M[s]===1) mkf[FACEOF[s]]=1;}
+    const rf=[];if(!lean) for(let fo=0;fo<FO;fo++)if(roi[OFF[fo]]||mkf[fo])rf.push(fo);
     // v4 only when the sheet actually carries a ruler. A work with no ruler still
     // writes v3 and still opens in every reader that came before it — the version is
     // a statement about the CONTENT, not about the build that wrote it.
@@ -7385,7 +7546,7 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
              globalThreshold:types[0].thr, faceThr:t0.faceThr, manual:t0.manual, roiFaces:rf,
              roiPainted:rp,
              hasProb:t0.hasProb, prob:t0.prob,
-             types:types.map(typeState),
+             types:types.map((T,i)=>(lean&&!i)?t0:typeState(T,lean)),
              lenTypes:lenTypes.map(T=>({id:T.id,name:T.name,color:T.hex,hid:!!T.hid,repHid:!!T.repHid,
                design:Math.round((T.design||0)*100)/100,
                op:(typeof T.op==='number')?T.op:1})),
@@ -7673,7 +7834,7 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
     amApplyClear(e.target.value);};
   // 716: the orange zone's opacity — the measurement screen's wheel: the same range, the same repaint, display only (not
   // kept in the sheet, there or here), and closed while the work has no orange zone (322)
-  if($('roiop')){ $('roiop').oninput=e=>{ roiOp=e.target.value/100; $('roiopV').textContent=e.target.value+'%'; recolorAll(); }; amOrangeUI(); }
+  if($('roiop')){ $('roiop').oninput=e=>{ roiOp=e.target.value/100; $('roiopV').textContent=e.target.value+'%'; recolorAll(true); }; amOrangeUI(); }
   function amOrangeUI(){ const r=$('roiop'); if(r) r.disabled=!roiCount; }
   if($('design')) $('design').oninput=e=>{
     const v=e.target.value/100;
@@ -7809,11 +7970,14 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
     if(kind==='cnt'){const n=xmarks.filter(m=>m.t===T.id).length; return {n:n,say:n+' סמנים'};}
     if(kind==='rul'){const n=rulPts.filter(q=>q.t===T.id).length; return {n:n,say:n+' נקודות'};}
     if(kind==='tag'){const n=tags.filter(g=>g.t===T.id).length; return {n:n,say:n+' תגיות'};}
-    const n=MEMBRANES.filter(M=>M.kind==='volume'&&M.layer===T.id).length; return {n:n,say:n+' נפחים'};
+    // 1171: and the volume marking not measured yet, when it is this layer's
+    const n=MEMBRANES.filter(M=>M.kind==='volume'&&M.layer===T.id).length, vm=(typeof volMarkSay==='function')?volMarkSay(T):'';
+    return {n:n+(vm?1:0), say:(n||!vm?n+' נפחים':'')+(n&&vm?' · ':'')+vm};
   }
   function amLayerOut(snap){               // take the layer and everything on it off the screen
     const list=AM_KIND_LIST[snap.kind](), T=snap.T;
     if(snap.kind==='area'){
+      if(typeof amLineStamp==='function') snap.st=amLineStamp(T);   // 1181
       if(curPoly&&curPoly.at===T.id) curPoly=null;
       snap.polys=polys.filter(P=>P.at===T.id);
       for(const P of snap.polys) polys.splice(polys.indexOf(P),1);
@@ -7830,8 +7994,11 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
     } else if(snap.kind==='tag'){snap.gs=tags.filter(g=>g.t===T.id);
       for(const g of snap.gs) tags.splice(tags.indexOf(g),1);
     } else {snap.mems=MEMBRANES.filter(M=>M.kind==='volume'&&M.layer===T.id);
-      for(const M of snap.mems) MEMBRANES.splice(MEMBRANES.indexOf(M),1);}
+      for(const M of snap.mems) MEMBRANES.splice(MEMBRANES.indexOf(M),1);
+      if(typeof volMarkOut==='function') volMarkOut(snap);}      // 1171: the volume marking not measured yet, when it is this layer's
+    const own=(snap.kind==='vol'&&typeof volLayer==='function')?volLayer():null;
     list.splice(snap.i,1);
+    if(own&&own!==T) activeV=list.indexOf(own);                  // 1171: as in amLayerIn
     if(snap.kind==='area'&&!types.length){          // never without an area layer — a parked one (357)
       if(!snap.fill) snap.fill=mkType('','#38b000'); else types.push(snap.fill);
       snap.fill.park=true;
@@ -7841,15 +8008,22 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
   function amLayerIn(snap){                // and back, whole, in its own place
     const list=AM_KIND_LIST[snap.kind]();
     if(snap.fill){const k=types.indexOf(snap.fill); if(k>=0) types.splice(k,1);}
+    const own=(snap.kind==='vol'&&typeof volLayer==='function')?volLayer():null;
     list.splice(snap.i,0,snap.T);
+    if(own) activeV=list.indexOf(own);      // 1171: the open volume layer (the marking goes with it) stays the open one
     if(snap.kind==='area'){ for(const P of (snap.polys||[])) polys.push(P); for(const r of (snap.smr||[])) SMR.push(r); }
     else if(snap.kind==='len') for(const L of (snap.lines||[])) addLine(L);
     else if(snap.kind==='cnt') for(const m of (snap.xs||[])) addX(m);
     else if(snap.kind==='rul'){for(const q of (snap.pts||[])) rulPts.push(q);
                                for(const g of (snap.segs||[])) rulSegs.push(g);}
     else if(snap.kind==='tag') for(const g of (snap.gs||[])) tags.push(g);
-    else for(const M of (snap.mems||[])) MEMBRANES.push(M);
+    else { for(const M of (snap.mems||[])) MEMBRANES.push(M);
+           if(snap.vm){ activeV=snap.i; volMarkBack(snap); } }   // 1171
     amLayerAfter(snap.kind);
+    // 1181: an area layer comes back with the line it left with; what that line was cut from is not the same any more (a hide
+    // of the model changed meanwhile) — it is cut, as before. The computer keeps the lines of the layers on the screen only:
+    // this one's is sent again
+    if(snap.kind==='area'&&typeof amLineStamp==='function'){ delete amLineHave[snap.T.id]; if(snap.st!==amLineStamp(snap.T)) amMarkSoon(); }
   }
   function amLayerAfter(kind){
     const clamp=(i,list)=>Math.max(-1,Math.min(i,list.length-1));
@@ -7861,7 +8035,7 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
        ||(activeKind==='tag'&&activeG<0)) activeKind=amKindLeft();
     if(activeKind==='area'&&(!types[activeT]||types[activeT].park)){           // 357: never onto a parked layer
       const k=types.findIndex(T=>!T.park); if(k>=0) activeT=k; else activeKind='none';}
-    recolorAll(); polyRebuild(); rulRebuild(); tagRebuild();
+    recolorAll(true); polyRebuild(); rulRebuild(); tagRebuild();   // 1181: a layer out, or back with its own line — nothing is cut (amLayerIn asks when it must be)
     if(typeof volRimBuild==='function'){ volRimBuild(); volChips(); volLayerChips(); }   // volume layers: the editor only
      syncKindUI(); buildChips(); updateArea(); markUnexported(true); invalidate();
   }
@@ -8308,7 +8482,7 @@ const amPal=(function(){
     return (h.uv&&tex&&tex.image&&tex.image.width)?amPal.texHex(tex.image,h.uv.x,h.uv.y,tex.flipY):amPal.glHex(renderer,scene,camera,e); }
   function amPalOpen(anchor,verb,current,onPick){ amPal.open(anchor,{verb:verb,current:current,onPick:onPick,sample:{el:el,at:amPalSampleAt}}); }
   function amRecolor(kind,T,hex){ T.hex=hex;
-    if(kind==='area'){ T.color=hex2rgb(hex); recolorAll(); polyRebuild(); smRebuild(); }
+    if(kind==='area'){ T.color=hex2rgb(hex); recolorAll(true); polyRebuild(); smRebuild(); }
     else if(kind==='cnt') resizeCnt(T);
     else if(kind==='len'){ for(const L of lines) if(L.t===T.id&&L.obj){ scene.remove(L.obj); L.obj=lineObj(L); L.obj.visible=!T.hid; scene.add(L.obj); } }
     else if(kind==='rul') rulRebuild();
