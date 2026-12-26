@@ -561,7 +561,7 @@ function amAboutMount(btn,ver){
 }
 // 536 (14/10): viewer.js carries its own version — the page's number (#ver) is index.html's, and the two could part in a
 // cache; the About line shows both ("גרסה 47 · קוד 47"), so a gap shows at once
-const VIEWER_JS_VER=86;
+const VIEWER_JS_VER=87;
 amAboutMount($('logoBtn'),{what:'צפיין האייפד',version:((($('ver')||{}).textContent||'').replace(/[^0-9.]+/g,'')||'?')+' · קוד '+VIEWER_JS_VER});
 /* 520 (Eli, 13/10: "המקלדת חזרה להיות הקטנה (ומעצבנת)" — the notes app's is the large one, a reverse pinch does not help, no
    keyboard is paired, a fresh start keeps it small): a TEMPORARY keyboard check, opened from the About box only (453's
@@ -2803,7 +2803,7 @@ mat.onBeforeCompile=sh=>{
       const fm=ccField(en,Pi[0]+mid*(Pj[0]-Pi[0]),Pi[1]+mid*(Pj[1]-Pi[1]),Pi[2]+mid*(Pj[2]-Pi[2]));
       if((fm>0)===(flo>0)){lo=mid;flo=fm;} else hi=mid; }
     const t=0.5*(lo+hi); return swap?1-t:t; }
-  const CC_EDGE_MIN=8, CC_EDGE_STEP=0.01, CC_EDGE_MAX=64, CC_ARC_TOL=0.0015, CC_ARC_DEPTH=4;
+  const CC_EDGE_MIN=8, CC_EDGE_STEP=0.01, CC_EDGE_MAX=64, CC_ARC_TOL=0.0015, CC_ARC_DEPTH=8;
   function ccLess(a,b){return a[0]!==b[0]?a[0]<b[0]:(a[1]!==b[1]?a[1]<b[1]:a[2]<b[2]);}
   function ccLerp(a,b,t){return [a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1]),a[2]+t*(b[2]-a[2])];}
   function ccZeroRaw(A,B,fa,en){ let lo=0,hi=1,flo=fa;
@@ -2828,7 +2828,12 @@ mat.onBeforeCompile=sh=>{
     const a11=e1[0]*e1[0]+e1[1]*e1[1]+e1[2]*e1[2], a12=e1[0]*e2[0]+e1[1]*e2[1]+e1[2]*e2[2], a22=e2[0]*e2[0]+e2[1]*e2[1]+e2[2]*e2[2];
     const b1=w[0]*e1[0]+w[1]*e1[1]+w[2]*e1[2], b2=w[0]*e2[0]+w[1]*e2[1]+w[2]*e2[2], det=a11*a22-a12*a12;
     if(Math.abs(det)<1e-30) return null; const u=(b1*a22-b2*a12)/det, v=(a11*b2-a12*b1)/det; return [1-u-v,u,v]; }
-  function ccArc(Qa,Ba,Qb,Bb,P,B,fv,en,depth){
+  // 9א (Eli, 25/12: "קצה הסימון בצד הקדמי לא נצבע טוב"): the line was looked for on both sides of the chord and the nearer one taken. In a
+  // large sub-face the chord of a sloped strip crosses the strip's middle, and the nearer one is then the strip's OTHER edge: the
+  // outline folded and a sliver was left of it (0.0216 of the sub-face for 0.2946). `way` 1: the points come in the order of the
+  // kept polygon, its inside on their left, so the side is known — from a kept point the line is on the right, from a point cut
+  // away on the left. 0 or none (the outline a tangled sub-face falls back to): both sides, as it was
+  function ccArc(Qa,Ba,Qb,Bb,P,B,fv,en,depth,way){
     if(depth<=0) return [];
     const S3=[0.25,0.5,0.75]; let w=0, fm=0, best=-1;
     const Qs=S3.map(t=>ccLerp(Qa,Qb,t));
@@ -2843,7 +2848,7 @@ mat.onBeforeCompile=sh=>{
     const lm=ccBary(P,Qm), l1=ccBary(P,[Qm[0]+u[0],Qm[1]+u[1],Qm[2]+u[2]]); if(!lm||!l1) return [];
     const dl=[l1[0]-lm[0],l1[1]-lm[1],l1[2]-lm[2]];
     let bestZ=null, bestS=Infinity;
-    for(const sg of [1,-1]){
+    for(const sg of [1,-1]){ if(way&&sg!==(fm>0?-way:way)) continue;
       let smax=Infinity; for(let i=0;i<3;i++){ const r=sg*dl[i]; if(r<-1e-15) smax=Math.min(smax,-lm[i]/r); }
       if(!(smax>1e-12)||smax===Infinity) continue;
       const E=[Qm[0]+sg*smax*u[0],Qm[1]+sg*smax*u[1],Qm[2]+sg*smax*u[2]];
@@ -2854,7 +2859,7 @@ mat.onBeforeCompile=sh=>{
     const [E,t]=bestZ, lE=ccBary(P,E);
     const BE=[0,1,2].map(c=>lE[0]*B[0][c]+lE[1]*B[1][c]+lE[2]*B[2][c]);
     const Z=ccLerp(Qm,E,t), BZ=ccLerp(Bm,BE,t);
-    return ccArc(Qa,Ba,Z,BZ,P,B,fv,en,depth-1).concat([[Z,BZ]],ccArc(Z,BZ,Qb,Bb,P,B,fv,en,depth-1)); }
+    return ccArc(Qa,Ba,Z,BZ,P,B,fv,en,depth-1,way).concat([[Z,BZ]],ccArc(Z,BZ,Qb,Bb,P,B,fv,en,depth-1,way)); }
   function ccArea2(a,b,c){return (b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);}
   function ccEarclip(pp,bb){
     let idx=pp.map((_,i)=>i); const uv=bb.map(b=>[b[1],b[2]]); const out=[];
@@ -2874,38 +2879,51 @@ mat.onBeforeCompile=sh=>{
     if(idx.length===3&&ccArea2(uv[idx[0]],uv[idx[1]],uv[idx[2]])>1e-18) out.push([[pp[idx[0]],pp[idx[1]],pp[idx[2]]],[bb[idx[0]],bb[idx[1]],bb[idx[2]]]]);
     return out; }
   function ccClipPoly(P,B,en,fv,cross){
-    let pp=[], bb=[], nw=[];
+    let pp=[], bb=[], nw=[]; const way=cross[0].length+cross[1].length+cross[2].length===2?1:0;   // one stretch: its side is known (ccArc)
     for(let i=0;i<3;i++){ const j=(i+1)%3;
       if(fv[i]>0){pp.push(P[i]);bb.push(B[i]);nw.push(false);}
       for(let t of cross[i]){ if(t<CC_SNAP)t=0; else if(t>1-CC_SNAP)t=1;
         pp.push(ccLerp(P[i],P[j],t)); bb.push(ccLerp(B[i],B[j],t)); nw.push(true); } }
     if(pp.length>=2){ const n=pp.length, p2=[], b2=[], n2=[];
       for(let k=0;k<n;k++){ p2.push(pp[k]); b2.push(bb[k]); n2.push(nw[k]);
-        if(nw[k]&&nw[(k+1)%n]&&(n>2||k===n-1)) for(const [q,b] of ccArc(pp[k],bb[k],pp[(k+1)%n],bb[(k+1)%n],P,B,fv,en,CC_ARC_DEPTH)){p2.push(q);b2.push(b);n2.push(true);} }
+        if(nw[k]&&nw[(k+1)%n]&&(n>2||k===n-1)) for(const [q,b] of ccArc(pp[k],bb[k],pp[(k+1)%n],bb[(k+1)%n],P,B,fv,en,CC_ARC_DEPTH,way)){p2.push(q);b2.push(b);n2.push(true);} }
       pp=p2; bb=b2; nw=n2; }
     return {pp:pp, bb:bb, nw:nw};
   }
-  const CC_SPLIT=4;
+  const CC_SPLIT=8;
   function ccMid(a,b){ return ccLess(b,a)?ccLerp(b,a,0.5):ccLerp(a,b,0.5); }
   function ccPk(p){ return p[0]+','+p[1]+','+p[2]; }
-  function ccLinks(P,fv,X,en,depth,L){
+  // `on`: which corners are kept, by the crossings FOUND on the edges. An edge is asked every centimetre or so, and a gap narrower
+  // than that is missed on it; a midpoint that falls in such a gap says "cut away" where its edge says "kept", and the crossings
+  // round a part came out odd, with no pairs to make. The edge is believed: an inner edge that leaves such a midpoint is crossed
+  // at the midpoint itself
+  function ccLinks(P,fv,X,en,depth,L,on){
+    if(!on) on=fv.map(v=>v>0);
     const cr=[0,1,2].map(i=>{ if(X[i]) return X[i]; const j=(i+1)%3;
       const sw=ccLess(P[j],P[i]), A=sw?P[j]:P[i], Z=sw?P[i]:P[j], fa=sw?fv[j]:fv[i], fz=sw?fv[i]:fv[j];
-      return ccEdgeCrossings(A,Z,fa,fz,en).map(t=>{ const q=ccLerp(A,Z,t); return {t:sw?1-t:t, id:ccPk(q), p:q}; })
-        .sort((a,b)=>a.t-b.t); });
+      const xs=ccEdgeCrossings(A,Z,fa,fz,en).map(t=>{ const q=ccLerp(A,Z,t); return {t:sw?1-t:t, id:ccPk(q), p:q}; });
+      for(const [c,o,t] of [[i,j,0],[j,i,1]]) if(on[c]!==(fv[c]>0)) xs.push({t:t, id:'m'+ccPk(P[c])+'/'+ccPk(P[o]), p:P[c]});
+      return xs.sort((a,b)=>a.t-b.t); });
     const n=cr[0].length+cr[1].length+cr[2].length;
     if(n>2&&depth<CC_SPLIT){
       const M=[ccMid(P[0],P[1]),ccMid(P[1],P[2]),ccMid(P[2],P[0])];
       const fm=M.map(q=>ccField(en,q[0],q[1],q[2]));
       const lo=c=>c.filter(x=>x.t<0.5).map(x=>({t:2*x.t,id:x.id,p:x.p})),
-            hi=c=>c.filter(x=>x.t>=0.5).map(x=>({t:2*x.t-1,id:x.id,p:x.p}));
-      return ccLinks([P[0],M[0],M[2]],[fv[0],fm[0],fm[2]],[lo(cr[0]),null,hi(cr[2])],en,depth+1,L)
-          && ccLinks([M[0],P[1],M[1]],[fm[0],fv[1],fm[1]],[hi(cr[0]),lo(cr[1]),null],en,depth+1,L)
-          && ccLinks([M[2],M[1],P[2]],[fm[2],fm[1],fv[2]],[null,hi(cr[1]),lo(cr[2])],en,depth+1,L)
-          && ccLinks([M[0],M[1],M[2]],[fm[0],fm[1],fm[2]],[null,null,null],en,depth+1,L); }
+            hi=c=>c.filter(x=>x.t>=0.5).map(x=>({t:2*x.t-1,id:x.id,p:x.p})),
+            om=cr.map((c,i)=>on[i]!==((c.filter(x=>x.t<0.5).length&1)===1));
+      return ccLinks([P[0],M[0],M[2]],[fv[0],fm[0],fm[2]],[lo(cr[0]),null,hi(cr[2])],en,depth+1,L,[on[0],om[0],om[2]])
+          && ccLinks([M[0],P[1],M[1]],[fm[0],fv[1],fm[1]],[hi(cr[0]),lo(cr[1]),null],en,depth+1,L,[om[0],on[1],om[1]])
+          && ccLinks([M[2],M[1],P[2]],[fm[2],fm[1],fv[2]],[null,hi(cr[1]),lo(cr[2])],en,depth+1,L,[om[2],om[1],on[2]])
+          && ccLinks([M[0],M[1],M[2]],[fm[0],fm[1],fm[2]],[null,null,null],en,depth+1,L,om); }
     if(n===0) return true;
-    if(n!==2) return false;                  // still tangled at the deepest split: the caller falls back
     const xs=cr[0].concat(cr[1],cr[2]);
+    if(n!==2){                               // still tangled at the deepest split — a cell a 256th of the sub-face (4 mm in one of a
+      // metre). The outline there is led from every place it leaves the kept part to the next where it comes back, straight:
+      // no stretch crosses another, so the piece is out by less than the cell. (It was given up,
+      // and the whole sub-face was joined in the order of its crossings, folded: Eli's station 10, a triangle of 0.75 taken whole.)
+      if(n&1) return false;
+      const s=on[0]?0:1; for(let k=s;k<n+s;k+=2) L.push({a:xs[k%n], b:xs[(k+1)%n], P:null});
+      return true; }
     L.push({a:xs[0], b:xs[1], P:P, fv:fv}); return true;
   }
   function ccMultiPolys(P,B,en,fv,cross){
@@ -2921,16 +2939,13 @@ mat.onBeforeCompile=sh=>{
     const trace=s0=>{ const pts=[]; let cur=s0, prev=null;
       for(let g=0;g<4096;g++){ const nb=(adj.get(cur.id)||[]).filter(q=>q.seg!==prev); if(nb.length!==1) return null;
         const q=nb[0];
-        for(const [z] of ccArc(cur.p,Z3,q.o.p,Z3,q.seg.P,I3,q.seg.fv,en,CC_ARC_DEPTH)) pts.push(z);
+        if(q.seg.P) for(const [z] of ccArc(cur.p,Z3,q.o.p,Z3,q.seg.P,I3,q.seg.fv,en,CC_ARC_DEPTH,1)) pts.push(z);
         if(q.o.id[0]==='e') return {end:q.o, pts:pts};
         pts.push(q.o.p); prev=q.seg; cur=q.o; }
       return null; };
-    const Bd=[]; for(let i=0;i<3;i++){ Bd.push({c:i,k:fv[i]>0}); for(const x of E[i]) Bd.push({x:x}); }
+    const Bd=[]; for(let i=0;i<3;i++){ Bd.push({c:i,k:fv[i]>0}); E[i].forEach((x,n)=>Bd.push({x:x,k:(fv[i]>0)!==(n%2===0)})); }   // kept or not after it: by the crossings found
     const nB=Bd.length, at=new Map(); Bd.forEach((q,i)=>{ if(q.x) at.set(q.x.id,i); });
-    // after a crossing the boundary is kept or not: the corner that follows says, or — the next
-    // crossing on the same edge — the middle between them
-    const enters=i=>{ const nx=Bd[(i+1)%nB]; if(nx.c!==undefined) return nx.k;
-      const m=ccLerp(Bd[i].x.p,nx.x.p,0.5); return ccField(en,m[0],m[1],m[2])>0; };
+    const enters=i=>Bd[i].k;
     const seen=new Set(), polys=[];
     for(let s0=0;s0<nB;s0++){ if(!Bd[s0].x||seen.has(Bd[s0].x.id)||!enters(s0)) continue;
       const pp=[], bb=[]; let i=s0, g=0;
@@ -7036,6 +7051,40 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
       for(let j=0;j<h;j++) for(let i=0,was=-1;i<w;i++){ const g=idAt(i,j); if(g===was) continue; was=g; if(g>=0&&!seeds.has(g)){ seeds.add(g); E=Math.max(E,edge(g)); } }
       const T=Math.max(1.5*E, kp*(d+brushR));
       return amSurfNet(p,brushR+T,seeds,T); };
+    // 1271 (Eli, 25/12, a slab 29 cm thick in triangles of a metre: painted from the front, a frame of its back was painted
+    // too): one and a half of an edge is a tolerance for what is too small for a pixel; for a large sub-face it is longer than
+    // the way round the slab. A sub-face is hidden under the brush when it is shown to be: at each of ten places on it — a
+    // place outside the ball is drawn to its middle (when that is outside too, to its point nearest to the brush) until it
+    // is inside — one of the owners of the pixels there stands on the line from the eye to that place, more than a
+    // millimetre before it (a copy of the same surface does not hide it). A
+    // hidden one keeps the 2.5 pixels alone; where a place is not shown to be hidden — a corner that peeps out under the
+    // brush, owners smaller than a pixel — everything is as it was
+    const HP=[[1/3,1/3],[.6,.2],[.2,.6],[.2,.2],[.9,.05],[.05,.9],[.05,.05],[.48,.48],[.48,.04],[.04,.48]], EY=camera.position;
+    const before=(g,P)=>{ const o=g*9, ax=pos[o], ay=pos[o+1], az=pos[o+2], ux=pos[o+3]-ax, uy=pos[o+4]-ay, uz=pos[o+5]-az, wx=pos[o+6]-ax, wy=pos[o+7]-ay, wz=pos[o+8]-az;
+      const dx=P[0]-EY.x, dy=P[1]-EY.y, dz=P[2]-EY.z, hx=dy*wz-dz*wy, hy=dz*wx-dx*wz, hz=dx*wy-dy*wx, D=ux*hx+uy*hy+uz*hz; if(!D) return false;
+      const sx=EY.x-ax, sy=EY.y-ay, sz=EY.z-az, a=(sx*hx+sy*hy+sz*hz)/D; if(a<-1e-6||a>1+1e-6) return false;
+      const qx=sy*uz-sz*uy, qy=sz*ux-sx*uz, qz=sx*uy-sy*ux, b=(dx*qx+dy*qy+dz*qz)/D; if(b<-1e-6||a+b>1+1e-6) return false;
+      const t=(wx*qx+wy*qy+wz*qz)/D; return t>0&&(1-t)*Math.hypot(dx,dy,dz)>0.001; };
+    // the middle of a sub-face; its point nearest to the brush's middle, when the ball does not hold it
+    const mid=f=>{ const o=f*9; if(ball(f)) return [cen[f*3],cen[f*3+1],cen[f*3+2]]; const Q=[p.x,p.y,p.z], A=[pos[o],pos[o+1],pos[o+2]], u=[pos[o+3]-A[0],pos[o+4]-A[1],pos[o+5]-A[2]], w=[pos[o+6]-A[0],pos[o+7]-A[1],pos[o+8]-A[2]];
+      const dt=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2], at=(a,b)=>[A[0]+a*u[0]+b*w[0],A[1]+a*u[1]+b*w[1],A[2]+a*u[2]+b*w[2]], q=[Q[0]-A[0],Q[1]-A[1],Q[2]-A[2]];
+      const uu=dt(u,u), uw=dt(u,w), ww=dt(w,w), qu=dt(q,u), qw=dt(q,w), D=uu*ww-uw*uw, a=D>0?(ww*qu-uw*qw)/D:-1, b=D>0?(uu*qw-uw*qu)/D:-1; if(a>=0&&b>=0&&a+b<=1) return at(a,b);
+      let best=null, bd=Infinity; const h=(n,d)=>d>0?Math.max(0,Math.min(1,n/d)):0, k1=h(qu,uu), k2=h(qw,ww), k3=h(uu-uw-qu+qw,uu-2*uw+ww);
+      for(const m of [at(k1,0),at(0,k2),at(1-k3,k3)]){ const d=(m[0]-Q[0])**2+(m[1]-Q[1])**2+(m[2]-Q[2])**2; if(d<bd){ bd=d; best=m; } }
+      return best; };
+    // -> 0 no, 1 all of it, 2 the part of it inside this ball (an answer of this dab, not of the view)
+    const hidden=f=>{ if(camera.isOrthographicCamera) return 0; const o=f*9, P=[0,0,0], M=mid(f), C=[M[0]-p.x,M[1]-p.y,M[2]-p.z], R=0.98*brushR, cc=C[0]*C[0]+C[1]*C[1]+C[2]*C[2]-R*R; let g0=-1, part=false;
+      for(const [a,b] of HP){ for(let k=0;k<3;k++) P[k]=pos[o+k]*(1-a-b)+pos[o+3+k]*a+pos[o+6+k]*b;
+        { const ux=P[0]-M[0], uy=P[1]-M[1], uz=P[2]-M[2], A=ux*ux+uy*uy+uz*uz, B=ux*C[0]+uy*C[1]+uz*C[2];
+          if(A+2*B+cc>0){ const t=(cc<0&&A>0)?(Math.sqrt(B*B-A*cc)-B)/A:0; part=true; P[0]=M[0]+t*ux; P[1]=M[1]+t*uy; P[2]=M[2]+t*uz; } }
+        if(g0>=0&&before(g0,P)) continue;   // the one that hid the place before it, asked first
+        v.set(P[0],P[1],P[2]).project(camera); if(v.z<-1||v.z>1) return 0;
+        const x=Math.floor((v.x+1)*0.5*AMID.W)-x0, y=Math.floor((v.y+1)*0.5*AMID.H)-y0, T=[]; g0=-1;
+        for(let k=0;k<9&&g0<0;k++){ const i=x+[0,1,-1,0,0,1,1,-1,-1][k], j=y+[0,0,0,1,-1,1,-1,1,-1][k]; if(i<0||j<0||i>=w||j>=h) continue; const g=idAt(i,j); if(g<0||g===f||T.indexOf(g)>=0) continue; T.push(g); if(before(g,P)) g0=g; }
+        // at an edge a pixel wide the one that hides the place may own no pixel there: those that share a corner with the owners
+        for(let q=0;q<T.length&&g0<0;q++){ const i=net.loc.get(T[q]); if(i!==undefined) g0=net.around(i,g=>g!==f&&before(g,P)); }
+        if(g0<0) return 0; }
+      return part?2:1; };
     // 1168: a sub-face that owns no pixel and is not seen was asked again at every dab that passed over it. The answer is of
     // the view alone — its own pixel, the owners around it and the way to them along the surface — as long as the window held
     // all nine pixels and the search was not cut (by the net's edge, or by its 20,000 steps): such a "no" is kept for the view
@@ -7051,15 +7100,17 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
       if(!O.length){ if(held) no.add(f); return false; }
       if(O.indexOf(f)>=0){ out.add(f); return true; }
       if(!net) net=mkNet();
+      const hid=hidden(f);   // 1271
+      const tl=hid?()=>kp*camera.position.distanceTo(v.set(cen[f*3],cen[f*3+1],cen[f*3+2])):g=>tol(f,g);
       const i=net.loc.get(f); if(i===undefined) return false;
       // the nearest owner along the surface is, almost always, one of the pixels around it: then the answer is read off
       const g=net.lab[i];
-      if(g>=0&&O.indexOf(g)>=0&&net.D[i]<=tol(f,g)){ out.add(f); return true; }
+      if(g>=0&&O.indexOf(g)>=0&&net.D[i]<=tl(g)){ out.add(f); return true; }
       // otherwise (the edge of a wall, a fold) a search of its own toward the owners around it, within their tolerance
-      let tm=0; for(const q of O) tm=Math.max(tm,tol(f,q));
-      const keep=held&&tm<=net.T&&ball(f);
+      let tm=0; for(const q of O) tm=Math.max(tm,tl(q));
+      const keep=held&&hid!==2&&tm<=net.T&&ball(f);
       if(net.D[i]>tm&&tm<=net.T){ if(keep) no.add(f); return false; }
-      const way=net.reach(i,O,q=>tol(f,q),tm);
+      const way=net.reach(i,O,tl,tm);
       if(way){ out.add(f); return true; }
       if(keep&&way===false) no.add(f);
       return false; }};
@@ -7113,7 +7164,9 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
             const nd=x+step(i,j); if(nd<=tm&&!(dd.get(j)<=nd)){ dd.set(j,nd); H.push(nd,j); } } } }
       return n<20000?false:null;   // 1168: null — stopped by its steps, not an answer
     }
-    return {loc:loc, D:D, lab:lab, T:T, reach:reach, M:M};
+    // 1271: the first of the faces that share a corner with face i for which fn says yes, or -1
+    const around=(i,fn)=>{ for(let c=0;c<3;c++){ const vv=vid[i*3+c]; for(let k=st[vv];k<st[vv+1];k++) if(fv[k]!==i&&fn(L[fv[k]])) return L[fv[k]]; } return -1; };
+    return {loc:loc, D:D, lab:lab, T:T, reach:reach, around:around, M:M};
   }
   // 473/4: every face whose centroid is within R of p — for amSurfNet, on the measurement screen's and the iPad's
   // grid of cells (the map has its own, on the brush's cells)
