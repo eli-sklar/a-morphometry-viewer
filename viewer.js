@@ -561,7 +561,7 @@ function amAboutMount(btn,ver){
 }
 // 536 (14/10): viewer.js carries its own version — the page's number (#ver) is index.html's, and the two could part in a
 // cache; the About line shows both ("גרסה 47 · קוד 47"), so a gap shows at once
-const VIEWER_JS_VER=87;
+const VIEWER_JS_VER=88;
 amAboutMount($('logoBtn'),{what:'צפיין האייפד',version:((($('ver')||{}).textContent||'').replace(/[^0-9.]+/g,'')||'?')+' · קוד '+VIEWER_JS_VER});
 /* 520 (Eli, 13/10: "המקלדת חזרה להיות הקטנה (ומעצבנת)" — the notes app's is the large one, a reverse pinch does not help, no
    keyboard is paired, a fresh start keeps it small): a TEMPORARY keyboard check, opened from the About box only (453's
@@ -2861,21 +2861,29 @@ mat.onBeforeCompile=sh=>{
     const Z=ccLerp(Qm,E,t), BZ=ccLerp(Bm,BE,t);
     return ccArc(Qa,Ba,Z,BZ,P,B,fv,en,depth-1,way).concat([[Z,BZ]],ccArc(Z,BZ,Qb,Bb,P,B,fv,en,depth-1,way)); }
   function ccArea2(a,b,c){return (b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);}
+  // each time the ear whose smallest angle is the largest, of equals the first. 1.8.28 on the big synagogue: a sliver of 3277 corners took
+  // 37 s here, every question asked again for every ear taken away. Each is asked once now, with the same triangles in the same order:
+  // an ear's area and angle are its three corners' and stand until a neighbour goes; a corner found inside it keeps it closed for as long
+  // as that corner is there; found open it stays open, since corners only go. Whether one is inside is asked only of an ear that would win
   function ccEarclip(pp,bb){
     let idx=pp.map((_,i)=>i); const uv=bb.map(b=>[b[1],b[2]]); const out=[];
+    const N=idx.length, Q=new Float64Array(N).fill(-2), S=new Int32Array(N).fill(-1), live=new Uint8Array(N).fill(1);   // Q: -2 not asked, -1 no area, or the angle. S: -1 not asked, -2 open, or the corner inside
     const ang=(p,q,r)=>{const v1=[q[0]-p[0],q[1]-p[1]],v2=[r[0]-p[0],r[1]-p[1]];const n1=Math.hypot(v1[0],v1[1]),n2=Math.hypot(v2[0],v2[1]);
       if(n1<1e-18||n2<1e-18) return 0; return Math.acos(Math.max(-1,Math.min(1,(v1[0]*v2[0]+v1[1]*v2[1])/(n1*n2))));};
     while(idx.length>3){ let best=null,bq=-1; const n=idx.length;
-      for(let k=0;k<n;k++){ const ia=idx[(k-1+n)%n], ib=idx[k], ic=idx[(k+1)%n];
-        const A=uv[ia],Bq=uv[ib],C=uv[ic]; if(ccArea2(A,Bq,C)<=1e-18) continue;
-        let inside=false;
-        for(const m of idx){ if(m===ia||m===ib||m===ic) continue; const Pm=uv[m];
-          if(ccArea2(A,Bq,Pm)>1e-18&&ccArea2(Bq,C,Pm)>1e-18&&ccArea2(C,A,Pm)>1e-18){inside=true;break;} }
-        if(inside) continue;
-        const q=Math.min(ang(A,Bq,C),ang(Bq,C,A),ang(C,A,Bq)); if(q>bq+1e-12){best=k;bq=q;} }
+      for(let k=0;k<n;k++){ const ib=idx[k]; let q=Q[ib]; if(q===-1||(q!==-2&&!(q>bq+1e-12))||(S[ib]>=0&&live[S[ib]])) continue;
+        const ia=idx[(k-1+n)%n], ic=idx[(k+1)%n], A=uv[ia],Bq=uv[ib],C=uv[ic];
+        if(q===-2){ if(ccArea2(A,Bq,C)<=1e-18){ Q[ib]=-1; continue; }
+          q=Q[ib]=Math.min(ang(A,Bq,C),ang(Bq,C,A),ang(C,A,Bq)); if(!(q>bq+1e-12)) continue; }
+        if(S[ib]!==-2){ let f=-2;
+          for(const m of idx){ if(m===ia||m===ib||m===ic) continue; const Pm=uv[m];
+            if(ccArea2(A,Bq,Pm)>1e-18&&ccArea2(Bq,C,Pm)>1e-18&&ccArea2(C,A,Pm)>1e-18){f=m;break;} }
+          S[ib]=f; if(f!==-2) continue; }
+        best=k; bq=q; }
       if(best===null){ for(let k=1;k<idx.length-1;k++) out.push([[pp[idx[0]],pp[idx[k]],pp[idx[k+1]]],[bb[idx[0]],bb[idx[k]],bb[idx[k+1]]]]); idx=[]; break; }
       const n2=idx.length, ia=idx[(best-1+n2)%n2], ib=idx[best], ic=idx[(best+1)%n2];
-      out.push([[pp[ia],pp[ib],pp[ic]],[bb[ia],bb[ib],bb[ic]]]); idx.splice(best,1); }
+      out.push([[pp[ia],pp[ib],pp[ic]],[bb[ia],bb[ib],bb[ic]]]); idx.splice(best,1);
+      live[ib]=0; Q[ia]=Q[ic]=-2; S[ia]=S[ic]=-1; }
     if(idx.length===3&&ccArea2(uv[idx[0]],uv[idx[1]],uv[idx[2]])>1e-18) out.push([[pp[idx[0]],pp[idx[1]],pp[idx[2]]],[bb[idx[0]],bb[idx[1]],bb[idx[2]]]]);
     return out; }
   function ccClipPoly(P,B,en,fv,cross){
