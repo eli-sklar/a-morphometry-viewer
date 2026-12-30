@@ -84,10 +84,20 @@
   #side .row button{flex:1 1 0;padding:9px 2px;font-size:14px;font-weight:500}
   #side .row button.on{background:#3a2f16;outline:2px solid var(--amber);color:#fff}
   #areaToolWrap .row{gap:4px}
+  /* 1312: the list under "פוליגון" */
+  #areaToolWrap{position:relative}
+  #aPolyMenu{position:absolute;left:0;right:0;top:100%;margin-top:3px;z-index:30;display:flex;flex-direction:column;gap:3px;padding:4px;background:#1d1a14;border:1px solid var(--amber);border-radius:8px;box-shadow:0 6px 18px #000a}
+  #side #aPolyMenu button{padding:9px 6px;font-size:13px;font-weight:500;text-align:right;box-shadow:none}
+  #side #aPolyMenu button.on{background:#3a2f16;outline:2px solid var(--amber);color:#fff}
   #areaToolWrap .row button{min-width:0;padding:9px 0;font-size:11px}   /* 380: "מברשת" had 36px for 39px of text · 384: and a margin each side */   /* 329: three tools in one row */
   #side .sfield label{font-size:13px;color:#8a8272;display:block;margin-bottom:3px}
   #side .sfield input[type=range]{width:100%;accent-color:var(--amber)}
   #side .sfield .val{float:left;font-variant-numeric:tabular-nums}
+  /* 1311: the size's slider between two arrows — one press, one step; the page is right to left, so the small end is on the right */
+  .brow{clear:both;display:flex;align-items:center;gap:3px;direction:rtl}
+  .brow input[type=range]{flex:1 1 0;min-width:0;width:0 !important;margin:0}
+  .brow button.barr{flex:0 0 28px !important;width:28px !important;min-width:0;height:36px;padding:0 !important;display:flex;align-items:center;justify-content:center}
+  .brow button.barr svg{width:9px;height:11px;display:block}
   #side .off{opacity:.35;pointer-events:none}
   #side button{width:100%;padding:13px 8px;font-size:15px;font-weight:600;box-shadow:0 2px 8px #0007}
   #side button.nav.on{background:#1565c0;outline:2px solid var(--acc);color:#fff}
@@ -144,7 +154,7 @@
   </div>
   <div id="ready" style="font-size:13px;color:#8a7f68">בודק מוכנות לשטח…</div>
   <div id="err"></div>
-  <div id="ver">גרסה 89</div>
+  <div id="ver">גרסה 90</div>
   <input id="file" type="file" style="display:none">
 </div>
 <div id="bar" style="display:none">
@@ -193,10 +203,10 @@
   <div id="sideTool">סימון שטח</div>
   <!-- 10 (24/09): the area tool is picked here; a layer holds brush marks and polygons -->
   <div class="sfield" id="areaToolWrap">
-    <label title="מברשת — שטח פני המודל שנצבע. פוליגון — שטח המצולע עצמו. שניהם באותה שכבה, והסך הוא הסכום.">כלי הסימון</label>
+    <label title="מברשת — שטח פני המודל שנצבע. פוליגון — שטח המצולע עצמו (מישור), או פני המודל שבתוכו (צמוד מודל). הכול באותה שכבה, והסך הוא הסכום.">כלי הסימון</label>
     <div class="row">
       <button id="aBrush" class="on">מברשת</button>
-      <button id="aPoly">פוליגון</button>
+      <button id="aPoly" aria-haspopup="menu">פוליגון ▾</button>
     </div>
   </div>
   <button id="mNav" class="nav on">ניווט</button>
@@ -206,11 +216,11 @@
   <!-- 322: the brush and how it is shaped, undo/redo and the learning — beside the hand -->
   <div class="sep"></div>
   <div class="sfield" id="brushWrap">
-      <label for="brush"><span id="brushWhat">גודל המברשת</span><span id="brushV" class="val">0.10</span></label>
-      <input id="brush" type="range" min="1" max="100" value="10">
+      <label for="brush"><span id="brushWhat">קוטר המברשת</span><span id="brushV" class="val">0.10</span></label>
+      <div class="brow"><button type="button" class="barr" id="brushDn" title="הקטנה בצעד אחד" aria-label="הקטנה בצעד אחד"><svg viewBox="0 0 10 12" aria-hidden="true"><path fill="currentColor" d="M2 1 L9 6 L2 11 Z"/></svg></button><input id="brush" type="range" min="1" max="200" value="20"><button type="button" class="barr" id="brushUp" title="הגדלה בצעד אחד" aria-label="הגדלה בצעד אחד"><svg viewBox="0 0 10 12" aria-hidden="true"><path fill="currentColor" d="M8 1 L1 6 L8 11 Z"/></svg></button></div>
     </div>
   <div class="sfield" id="shapeWrap">
-      <label title="כדורית — כל מה שבתוך כדור ברדיוס המברשת, גם מה שמוסתר מהמבט. שטוחה — אותו כדור, רק מה שנראה על המסך.">צורה</label>
+      <label title="כדורית — כל מה שבתוך כדור בקוטר המברשת, גם מה שמוסתר מהמבט. שטוחה — אותו כדור, רק מה שנראה על המסך.">צורה</label>
       <div class="row">
         <button id="sBall" class="on">כדורית</button>
         <button id="sFlat">שטוחה</button>

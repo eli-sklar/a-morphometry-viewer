@@ -561,7 +561,7 @@ function amAboutMount(btn,ver){
 }
 // 536 (14/10): viewer.js carries its own version — the page's number (#ver) is index.html's, and the two could part in a
 // cache; the About line shows both ("גרסה 47 · קוד 47"), so a gap shows at once
-const VIEWER_JS_VER=89;
+const VIEWER_JS_VER=90;
 amAboutMount($('logoBtn'),{what:'צפיין האייפד',version:((($('ver')||{}).textContent||'').replace(/[^0-9.]+/g,'')||'?')+' · קוד '+VIEWER_JS_VER});
 /* 520 (Eli, 13/10: "המקלדת חזרה להיות הקטנה (ומעצבנת)" — the notes app's is the large one, a reverse pinch does not help, no
    keyboard is paired, a fresh start keeps it small): a TEMPORARY keyboard check, opened from the About box only (453's
@@ -2772,7 +2772,9 @@ mat.onBeforeCompile=sh=>{
   // op.W — the sub-faces of op.F this layer marked WHOLE when the act was made, by a mark its field may not know (a hand's
   // mark from before the acts were kept): "this layer" there is the whole sub-face, whatever the field says
   function ccMinus(op,cur,f,x,y,z){ if(!op.F.has(cur)) return f;
-    const ke=ccMinusEn(op); ke.cur=cur; return Math.max((op.W&&op.W.has(cur))?-CC_BIG:f,-ccField(ke,x,y,z)); }
+    const ke=ccMinusEn(op); ke.cur=cur; if(op.W&&op.W.has(cur)) f=-CC_BIG;
+    // 1312: op.add — the act ADDS its mark there instead (a polygon laid on the model, on its outline's sub-faces): "this layer OR it"
+    const g=ccField(ke,x,y,z); return op.add?Math.min(f,g):Math.max(f,-g); }
   // the keeping layer's frozen mark as an entry of the field, made once
   function ccMinusEn(op){ let ke=op.en; if(!ke){ const st=op.k.st, ops=op.k.ops;
       ke=op.en={faces:null, S:null, ops:ops, inv:false, cur:-1, st:t=>st.has(t), _ix:ops.length>1?ccIndex(ops):null}; }
@@ -3295,6 +3297,7 @@ mat.onBeforeCompile=sh=>{
     const CL=[...cells.values()];
     for(const op of K.ops||[]){
       if(op.t==='faces'){ const m=new Map(); for(const [f,v] of op.m) if(F.has(f)) m.set(f,v); if(m.size) ops.push({t:'faces', m:m}); continue; }
+      if(op.t==='minus'&&op.add){ const G=[...op.F].filter(f=>F.has(f)); if(G.length) ops.push(amMinusBox({t:'minus', at:null, add:1, F:new Set(G), W:new Set(G.filter(f=>op.W.has(f))), k:op.k})); continue; }   // 1312: what a polygon laid on the model marked is K's mark
       if(op.t!=='balls') continue;   // a minus of K's own is K's history, not its mark's shape here: K's field in fs is read below
       const c=op.c, R=2*op.r, q=[];
       for(let i=0;i+2<c.length;i+=3){ const x=c[i], y=c[i+1], z=c[i+2];
@@ -3317,7 +3320,7 @@ mat.onBeforeCompile=sh=>{
   // (a stroke that paints again, a face-level act) — the one field, in the acts' order
   function amMinusTail(en,f){ const ops=en.ops; let k0=-1;
     for(let k=0;k<ops.length;k++){ const op=ops[k];
-      if(op.er){ if(k0>=0&&op.F.has(f)) return null; continue; }   // 1296: a flat erasing is cut as any erasing, by the one field — two of them over each other were cut twice along one line
+      if(op.er||op.add){ if(k0>=0&&op.F.has(f)) return null; continue; }   // 1296: a flat erasing is cut as any erasing, by the one field — two of them over each other were cut twice along one line
       if(op.t==='minus'){ if(k0<0&&op.F.has(f)) k0=k; continue; }
       if(k0<0) continue;
       if(op.t==='faces'){ if(op.m.has(f)) return null; continue; }
@@ -3351,8 +3354,12 @@ mat.onBeforeCompile=sh=>{
     for(const f of op.F){ const o=f*9; for(let c=0;c<9;c+=3) for(let k=0;k<3;k++){ const v=pos[o+c+k]; if(v<lo[k]) lo[k]=v; if(v>hi[k]) hi[k]=v; } }
     op.bb=[lo,hi]; return op; }
   // the sheet's form of a minus, and back (the sub-faces through the layout's map, as a face-level act's)
-  function amMinusOut(op){ return {t:'minus', at:op.at, F:[...op.F], W:[...(op.W||[])], k:{st:[...op.k.st],
-    ops:op.k.ops.map(o=>o.t==='balls'?Object.assign({t:'balls', r:o.r, s:o.s, c:o.c.slice()}, o.k?{k:o.k}:{}):{t:'faces', f:[...o.m.keys()], v:[...o.m.values()]})}}; }
+  function amMinusOut(op){ return Object.assign({t:'minus', at:op.at, F:[...op.F], W:[...(op.W||[])], k:{st:[...op.k.st],
+    ops:op.k.ops.map(o=>o.t==='balls'?Object.assign({t:'balls', r:o.r, s:o.s, c:o.c.slice()}, o.k?{k:o.k}:{})
+      :o.t==='poly'?Object.assign({t:'poly', s:o.s, c:o.c.slice()}, o.k?{k:o.k}:{}, {v:o.v.slice(), b:o.b, m:o.m, n:o.n.slice(), p:o.p.slice(), u:o.u.slice()})   // 1312
+      :o.t==='minus'?amMinusOut(o):{t:'faces', f:[...o.m.keys()], v:[...o.m.values()]})}}, op.add?{add:1}:{}); }
+  // 1312: does a list of acts hold one that adds (a polygon laid on the model) — a reader before 15 would take it for an erasing
+  function amAddIn(ops){ return (ops||[]).some(o=>o&&o.t==='minus'&&(!!o.add||amAddIn(o.k&&o.k.ops))); }
   function amMinusIn(MAP,o){
     if(!o||o.t!=='minus'||!Array.isArray(o.F)||!o.k||!Array.isArray(o.k.ops)) return null;
     const F=new Set(), W=new Set(), st=new Set(), ops=[];
@@ -3361,9 +3368,13 @@ mat.onBeforeCompile=sh=>{
     for(const f of (o.k.st||[])) amEach(MAP,f,t=>st.add(t));
     for(const q of o.k.ops){
       if(q&&q.t==='balls'&&Array.isArray(q.c)&&q.c.length&&q.c.length%3===0&&+q.r>0) ops.push((b=>(typeof amCropKSet==='function')?amCropKSet(b,q.k):b)({t:'balls', r:+q.r, s:(q.s<0)?-1:1, c:q.c.map(Number)}));
-      else if(q&&q.t==='faces'&&Array.isArray(q.f)){ const m=new Map(); q.f.forEach((f,i)=>amEach(MAP,f,t=>m.set(t,(q.v&&q.v[i]<0)?-1:1))); if(m.size) ops.push({t:'faces', m:m}); } }
+      else if(q&&q.t==='faces'&&Array.isArray(q.f)){ const m=new Map(); q.f.forEach((f,i)=>amEach(MAP,f,t=>m.set(t,(q.v&&q.v[i]<0)?-1:1))); if(m.size) ops.push({t:'faces', m:m}); }
+      else if(q&&q.t==='minus'){ const w=amMinusIn(MAP,q); if(w) ops.push(w); }
+      else if(q&&q.t==='poly'&&q.m==='deep'&&[q.c,q.u,q.v,q.n].every(a=>Array.isArray(a)&&a.length===3&&a.every(Number.isFinite))&&Array.isArray(q.p)&&q.p.length>=9&&q.p.length%3===0&&q.p.every(Number.isFinite))   // 1312
+        ops.push((b=>(typeof amCropKSet==='function')?amCropKSet(b,q.k):b)({t:'poly', m:'deep', p:q.p.slice(), c:q.c.slice(), u:q.u.slice(), v:q.v.slice(), n:q.n.slice(), b:0, s:1})); }
+    if(o.add&&!ops.length) return null;
     if(!F.size) return null;
-    return amMinusBox({t:'minus', at:(typeof o.at==='string')?o.at:null, ...(typeof o.at==='string'?{}:{er:1}), F:F, W:W, k:{ops:ops, st:st}});
+    return amMinusBox({t:'minus', at:(typeof o.at==='string')?o.at:null, ...(o.add?{add:1}:typeof o.at==='string'?{}:{er:1}), F:F, W:W, k:{ops:ops, st:st}});
   }
   function amTriA(p){ const ax=p[1][0]-p[0][0],ay=p[1][1]-p[0][1],az=p[1][2]-p[0][2],bx=p[2][0]-p[0][0],by=p[2][1]-p[0][1],bz=p[2][2]-p[0][2];
     return 0.5*Math.sqrt((ay*bz-az*by)**2+(az*bx-ax*bz)**2+(ax*by-ay*bx)**2); }
@@ -5951,16 +5962,193 @@ float amStippleA(float a, float lvl){
     const k=amPolyPick(e,el,camera,ray,curPoly&&curPoly.pts,r=>r.intersectObject(mesh,false));
     if(!k) return;
     if(k.close){                                 // back on the first point: close it
-      const P={id:++pSeq,at:(types[activeT]||types[0]).id,pts:curPoly.pts.slice(),area:0};
-      polyRecompute(P); polys.push(P); curPoly=null; polyRebuild(); markDirty();
-      if(typeof amHistHook==='function'&&amHistHook) amHistHook(['PA',{i:polys.length-1,ring:P}]);   // 812: the closed polygon — a step
-      amPtRedo.length=0; return;
+      amPolyClose((types[activeT]||types[0]).id); return;
     }
     if(!curPoly) curPoly={at:(types[activeT]||types[0]).id,pts:[],area:0};
     curPoly.pts.push(k.p); amPtRedo.length=0;   // 812: a new point — what Ctrl+Z took back is not given again
     polyRebuild();
     if(typeof updateHB==='function') updateHB();   // 527: ↶ is live while a polygon is open — it takes back its last point
   }
+  function amPolyOp(pts,dir){
+    // the crop's shape: {t:'poly', m, p (the points), c u v n (the frame), b (the band), s}.
+    // FLAT (no dir): the polygon's own plane — polyPlane's centre, Newell normal and axes — and a
+    // band of the points' largest distance from it + 10 cm. DEEP: the plane across the view
+    // direction dir at closing, through the points' centre; no band — the prism has no depth limit
+    const m=pts.length, p=[];
+    for(const q of pts) p.push(q[0],q[1],q[2]);
+    if(!dir){
+      const B=polyPlane(pts); let b=0;
+      for(const q of pts) b=Math.max(b,Math.abs((q[0]-B.c[0])*B.n[0]+(q[1]-B.c[1])*B.n[1]+(q[2]-B.c[2])*B.n[2]));
+      return {t:'poly',m:'flat',p:p,c:B.c,u:B.u,v:B.v,n:B.n,b:b+0.10,s:1};
+    }
+    const L=Math.hypot(dir[0],dir[1],dir[2])||1, nx=dir[0]/L, ny=dir[1]/L, nz=dir[2]/L;
+    let cx=0,cy=0,cz=0; for(const q of pts){cx+=q[0];cy+=q[1];cz+=q[2];}
+    // the axes as polyPlane picks them: off the normal's smallest component
+    const ax=Math.abs(nx)<Math.abs(ny)?(Math.abs(nx)<Math.abs(nz)?[1,0,0]:[0,0,1])
+                                      :(Math.abs(ny)<Math.abs(nz)?[0,1,0]:[0,0,1]);
+    let ux=ax[1]*nz-ax[2]*ny, uy=ax[2]*nx-ax[0]*nz, uz=ax[0]*ny-ax[1]*nx;
+    const ul=Math.hypot(ux,uy,uz); ux/=ul; uy/=ul; uz/=ul;
+    return {t:'poly',m:'deep',p:p,c:[cx/m,cy/m,cz/m],u:[ux,uy,uz],v:[ny*uz-nz*uy,nz*ux-nx*uz,nx*uy-ny*ux],n:[nx,ny,nz],b:0,s:1};
+  }
+  var amPolyKind='plane';                     // 'plane' — the polygon's own area, as always; 'model' — marks the surface
+  var AM_POLY_FRONT=0.17, AM_POLY_STEP=0.15, AM_POLY_SPECK=0.01;   // facing: within some 80° of the points' side; a step this deep at most is crossed (a joint, a ledge), m; a speck — of the polygon's area, of a square metre at most
+  // the polygon as the act keeps it: the points rounded as a stroke's (the act on the screen and the one read back are the same)
+  function amPolyMarkOp(pts){ const e5=v=>Math.round(v*1e5)/1e5, P=pts.map(p=>p.map(e5)), o=amPolyOp(P,polyPlane(P).n);
+    const k=(typeof amCropSnap==='function')?amCropSnap():null; if(k) o.k=k;   // 721: the display crops that are on cut it at their walls, as a stroke
+    return o; }
+  // a triangle (its corners in the polygon's frame) against the outline: 0 — outside, 1 — all inside, 2 — on the line
+  function amPolyTri(Q,T){ const m=Q.length>>1, sd=(ax,ay,bx,by,x,y)=>(bx-ax)*(y-ay)-(by-ay)*(x-ax);
+    const inp=(x,y)=>{ let s=false; for(let i=0,j=m-1;i<m;j=i++){ const ay=Q[2*j+1], by=Q[2*i+1]; if((ay>y)!==(by>y)&&x<Q[2*j]+(y-ay)*(Q[2*i]-Q[2*j])/(by-ay)) s=!s; } return s; };
+    const a=inp(T[0],T[1]), b=inp(T[2],T[3]), c=inp(T[4],T[5]); if(a!==b||b!==c) return 2;
+    for(let i=0,j=m-1;i<m;j=i++){ const ax=Q[2*j], ay=Q[2*j+1], bx=Q[2*i], by=Q[2*i+1];
+      for(let e=0;e<6;e+=2){ const g=(e+2)%6, px=T[e], py=T[e+1], qx=T[g], qy=T[g+1];
+        if((sd(ax,ay,bx,by,px,py)>0)!==(sd(ax,ay,bx,by,qx,qy)>0)&&(sd(px,py,qx,qy,ax,ay)>0)!==(sd(px,py,qx,qy,bx,by)>0)) return 2; } }
+    const x=Q[0], y=Q[1], d1=sd(T[0],T[1],T[2],T[3],x,y), d2=sd(T[2],T[3],T[4],T[5],x,y), d3=sd(T[4],T[5],T[0],T[1],x,y);
+    if((d1>=0&&d2>=0&&d3>=0)||(d1<=0&&d2<=0&&d3<=0)) return 2;                 // the whole polygon inside the sub-face
+    return a?1:0; }
+  // which sub-faces it marks: {ins — whole, edge — on the outline}
+  function amPolyRegion(g){
+    const c=g.c, u=g.u, v=g.v, n=g.n, m=(g.p.length/3)|0; amPolyField(g,c[0],c[1],c[2]); const Q=g._q;   // the outline in the polygon's frame
+    let lx=Infinity, ly=Infinity, hx=-Infinity, hy=-Infinity, A=0;
+    for(let i=0,j=m-1;i<m;j=i++){ const x=Q[2*i], y=Q[2*i+1]; lx=Math.min(lx,x); hx=Math.max(hx,x); ly=Math.min(ly,y); hy=Math.max(hy,y); A+=Q[2*j]*y-x*Q[2*j+1]; }
+    A=Math.abs(A)/2;
+    const K=(g.k&&g.k.length)?g.k.map(amCropPrep):null, T=[0,0,0,0,0,0], F=[], on=[], faceN=OFF.length-1, ix=new Int32Array(faceN).fill(-1), fo=[];
+    for(let f=0;f<N;f++){
+      const o=f*9, dx=cen[f*3]-c[0], dy=cen[f*3+1]-c[1], dz=cen[f*3+2]-c[2], x=dx*u[0]+dy*u[1]+dz*u[2], y=dx*v[0]+dy*v[1]+dz*v[2];
+      let R=0; for(let k=0;k<9;k+=3){ const a=pos[o+k]-cen[f*3], b=pos[o+k+1]-cen[f*3+1], d=pos[o+k+2]-cen[f*3+2], q=a*a+b*b+d*d; if(q>R) R=q; } R=Math.sqrt(R);
+      if(x<lx-R||x>hx+R||y<ly-R||y>hy+R) continue;
+      const d=amPolyField(g,cen[f*3],cen[f*3+1],cen[f*3+2]); if(d>=R&&d>0) continue;
+      let w=1; if(d>-R){ for(let k=0;k<3;k++){ const a=pos[o+k*3]-c[0], b=pos[o+k*3+1]-c[1], e=pos[o+k*3+2]-c[2]; T[2*k]=a*u[0]+b*u[1]+e*u[2]; T[2*k+1]=a*v[0]+b*v[1]+e*v[2]; }
+        w=amPolyTri(Q,T); if(!w) continue; }
+      if(K){ let h=-Infinity; for(const q of K) h=Math.max(h,amCropF1(q,cen[f*3],cen[f*3+1],cen[f*3+2])); if(h>=R&&h>0) continue; if(h>-R) w=2; }
+      F.push(f); on.push(w); const a=FACEOF[f]; if(ix[a]<0){ ix[a]=fo.length; fo.push(a); } }
+    const nf=fo.length, none={ins:[], edge:[]}; if(!nf) return none;
+    // the faces they are of: which way each looks, its corners (found among its sub-faces': the farthest from the middle, the
+    // farthest from that one, the farthest from the line between them), and how deep it reaches along the normal
+    const nd=new Float64Array(nf), ar=new Float64Array(nf), lo=new Float64Array(nf).fill(Infinity), hi=new Float64Array(nf).fill(-Infinity), vid=new Int32Array(nf*3);
+    let hs=1024; while(hs<nf*6) hs*=2; const HX=new Float64Array(hs), HY=new Float64Array(hs), HZ=new Float64Array(hs), HI=new Int32Array(hs).fill(-1); let nv=0;
+    const weld=(x,y,z)=>{ x=Math.round(x*1e5); y=Math.round(y*1e5); z=Math.round(z*1e5); let h=(Math.imul(x,73856093)^Math.imul(y,19349663)^Math.imul(z,83492791)); h^=h>>>15; h&=hs-1;
+      while(HI[h]>=0&&!(HX[h]===x&&HY[h]===y&&HZ[h]===z)) h=(h+1)&(hs-1); if(HI[h]<0){ HI[h]=nv++; HX[h]=x; HY[h]=y; HZ[h]=z; } return HI[h]; };
+    for(let i=0;i<nf;i++){ const a=OFF[fo[i]]*9, b=OFF[fo[i]+1]*9; let mx=0, my=0, mz=0; for(let k=a;k<b;k+=3){ mx+=pos[k]; my+=pos[k+1]; mz+=pos[k+2]; } const q=(b-a)/3; mx/=q; my/=q; mz/=q;
+      const far=(x,y,z)=>{ let at=a, e=-1; for(let k=a;k<b;k+=3){ const s=(pos[k]-x)**2+(pos[k+1]-y)**2+(pos[k+2]-z)**2; if(s>e){ e=s; at=k; } } return at; };
+      const p=far(mx,my,mz), r=far(pos[p],pos[p+1],pos[p+2]), ex=pos[r]-pos[p], ey=pos[r+1]-pos[p+1], ez=pos[r+2]-pos[p+2]; let s=p, e=-1;
+      for(let k=a;k<b;k+=3){ const X=pos[k]-pos[p], Y=pos[k+1]-pos[p+1], Z=pos[k+2]-pos[p+2], w=(ey*Z-ez*Y)**2+(ez*X-ex*Z)**2+(ex*Y-ey*X)**2; if(w>e){ e=w; s=k; } }
+      [p,r,s].forEach((k,j)=>{ vid[i*3+j]=weld(pos[k],pos[k+1],pos[k+2]); });
+      const x1=pos[a+3]-pos[a], y1=pos[a+4]-pos[a+1], z1=pos[a+5]-pos[a+2], x2=pos[a+6]-pos[a], y2=pos[a+7]-pos[a+1], z2=pos[a+8]-pos[a+2];
+      const X=y1*z2-z1*y2, Y=z1*x2-x1*z2, Z=x1*y2-y1*x2, L=Math.hypot(X,Y,Z)||1; nd[i]=(X*n[0]+Y*n[1]+Z*n[2])/L; }
+    // the faces the points lie on (each point is on the outline: its sub-face is one the line crosses), and the side they look to
+    const seeds=new Set(); let side=0;
+    for(let k=0;k<m;k++){ const x=g.p[3*k], y=g.p[3*k+1], z=g.p[3*k+2]; let at=-1, e=Infinity;
+      for(let i=0;i<F.length;i++){ if(on[i]!==2) continue; const f=F[i], w=ccPtTri(x,y,z,pos,f*9); if(w<e){ e=w; at=f; } }
+      if(at>=0){ const i=ix[FACEOF[at]]; if(!seeds.has(i)){ seeds.add(i); side+=nd[i]; } } }
+    if(!seeds.size) return none; if(side<0) for(let i=0;i<nf;i++) nd[i]=-nd[i];
+    for(let i=0;i<F.length;i++){ const f=F[i], j=ix[FACEOF[f]], o=f*9; ar[j]+=area[f]; for(let k=0;k<9;k+=3){ const w=(pos[o+k]-c[0])*n[0]+(pos[o+k+1]-c[1])*n[1]+(pos[o+k+2]-c[2])*n[2]; if(w<lo[j]) lo[j]=w; if(w>hi[j]) hi[j]=w; } }
+    // which of the surface is the points' own: from the points outward over a grid in the polygon's plane, as long as the next
+    // place is no deeper or higher than a joint or a ledge (AM_POLY_STEP, beside what the slope itself makes). By place and not by
+    // the model's own joining: a model made of bodies that only touch (a drawing's: a wall of courses, a ledge, a cladding) is one
+    // surface to the eye, and the back of a wall, a room behind an opening, are a jump. A surface with another body lying right
+    // on it is buried, and is not of it
+    const front=i=>nd[i]>AM_POLY_FRONT, step=amSin(AM_POLY_STEP), touch=amSin(0.01), W=hx-lx, H=hy-ly, s=Math.max(amSin(0.005),Math.sqrt(W*H)/350,Math.max(W,H)/2000);
+    const nx=Math.max(1,Math.ceil(W/s)), ny=Math.max(1,Math.ceil(H/s)), inside=new Uint8Array(nx*ny);
+    for(let b=0;b<ny;b++){ const y=ly+(b+0.5)*s, X=[]; for(let i=0,j=m-1;i<m;j=i++){ const ay=Q[2*j+1], by=Q[2*i+1]; if((ay>y)!==(by>y)) X.push(Q[2*j]+(y-ay)*(Q[2*i]-Q[2*j])/(by-ay)); }
+      X.sort((p,q)=>p-q); for(let k=0;k+1<X.length;k+=2) for(let a=Math.max(0,Math.ceil((X[k]-lx)/s-0.5)), e=Math.min(nx-1,Math.floor((X[k+1]-lx)/s-0.5));a<=e;a++) inside[b*nx+a]=1; }
+    // every place's crossings with the surface: the cell, how high along the normal, the sub-face's place in F
+    let cap=1<<16, HC=new Int32Array(cap), HW=new Float64Array(cap), HF=new Int32Array(cap), nh=0;
+    const all=new Int32Array(F.length), took=new Int32Array(F.length), cx=new Float64Array(F.length), cy=new Float64Array(F.length), cw=new Float64Array(F.length);
+    for(let i=0;i<F.length;i++){ const f=F[i], o=f*9, X=[], Y=[], Z=[]; for(let k=0;k<9;k+=3){ const a=pos[o+k]-c[0], b=pos[o+k+1]-c[1], d=pos[o+k+2]-c[2]; X.push(a*u[0]+b*u[1]+d*u[2]); Y.push(a*v[0]+b*v[1]+d*v[2]); Z.push(a*n[0]+b*n[1]+d*n[2]); }
+      cx[i]=(X[0]+X[1]+X[2])/3; cy[i]=(Y[0]+Y[1]+Y[2])/3; cw[i]=(Z[0]+Z[1]+Z[2])/3;
+      const D=(X[1]-X[0])*(Y[2]-Y[0])-(X[2]-X[0])*(Y[1]-Y[0]); if(Math.abs(nd[ix[FACEOF[f]]])<=AM_POLY_FRONT||Math.abs(D)<1e-14) continue;
+      const a0=Math.max(0,Math.ceil((Math.min(...X)-lx)/s-0.5)), a1=Math.min(nx-1,Math.floor((Math.max(...X)-lx)/s-0.5)), b0=Math.max(0,Math.ceil((Math.min(...Y)-ly)/s-0.5)), b1=Math.min(ny-1,Math.floor((Math.max(...Y)-ly)/s-0.5));
+      for(let b=b0;b<=b1;b++) for(let a=a0;a<=a1;a++){ const q=b*nx+a; if(!inside[q]) continue; const x=lx+(a+0.5)*s, y=ly+(b+0.5)*s;
+        const l1=((x-X[0])*(Y[2]-Y[0])-(X[2]-X[0])*(y-Y[0]))/D, l2=((X[1]-X[0])*(y-Y[0])-(x-X[0])*(Y[1]-Y[0]))/D; if(l1<-1e-9||l2<-1e-9||l1+l2>1+1e-9) continue;
+        const w=Z[0]+l1*(Z[1]-Z[0])+l2*(Z[2]-Z[0]);
+        if(K){ let h=-Infinity; for(const e of K) h=Math.max(h,amCropF1(e,c[0]+x*u[0]+y*v[0]+w*n[0],c[1]+x*u[1]+y*v[1]+w*n[1],c[2]+x*u[2]+y*v[2]+w*n[2])); if(h>0) continue; }   // hidden there
+        if(nh===cap){ cap*=2; const p=new Int32Array(cap), q2=new Float64Array(cap), z=new Int32Array(cap); p.set(HC); q2.set(HW); z.set(HF); HC=p; HW=q2; HF=z; }
+        HC[nh]=q; HW[nh]=w; HF[nh++]=i; } }
+    const at=new Int32Array(nx*ny+1); for(let h=0;h<nh;h++) at[HC[h]+1]++; for(let q=0;q<nx*ny;q++) at[q+1]+=at[q];
+    const HO=new Int32Array(nh), fill=at.slice(); for(let h=0;h<nh;h++) HO[fill[HC[h]]++]=h;
+    // up — which way is the points' side along the normal (the sign the faces' looks were turned by)
+    const up=side<0?-1:1, look=h=>nd[ix[FACEOF[F[HF[h]]]]], seen=new Uint8Array(nh), dead=new Uint8Array(nh);
+    for(let h=0;h<nh;h++){ if(look(h)<0){ dead[h]=1; continue; }
+      for(let k=at[HC[h]];k<at[HC[h]+1]&&!dead[h];k++){ const g2=HO[k]; if(g2===h) continue; const d=(HW[g2]-HW[h])*up;
+        if(look(g2)>0){ if((d>1e-6&&d<=touch*0.2)||(Math.abs(d)<=1e-6&&g2<h)) dead[h]=1; continue; }   // the same surface twice — the upper one
+        // a back that lies right on it: buried when the next thing above that back is its own front (a body standing there). A sheet
+        // of two sides, or a pipe before the wall, has none
+        if(d<-touch*0.1||d>touch) continue; let nx2=-1, e=Infinity; for(let q=at[HC[h]];q<at[HC[h]+1];q++){ const g3=HO[q], z=(HW[g3]-HW[g2])*up; if(g3!==h&&z>1e-6&&z<e){ e=z; nx2=g3; } }
+        if(nx2>=0&&look(nx2)>0) dead[h]=1; } }
+    const slope=h=>{ const d=Math.min(1,Math.abs(look(h))); return s*Math.sqrt(1-d*d)/d; }, stack=[];
+    const reach=(h,w,t)=>{ if(!dead[h]&&!seen[h]&&Math.abs(HW[h]-w)<=step+t+slope(h)){ seen[h]=1; took[HF[h]]++; stack.push(h); } };
+    for(let h=0;h<nh;h++) all[HF[h]]++;
+    // the start: around each point, what is nearest to it of what lies within a step
+    for(let k=0;k<m;k++){ const a=Math.floor((Q[2*k]-lx)/s), b=Math.floor((Q[2*k+1]-ly)/s), w=(g.p[3*k]-c[0])*n[0]+(g.p[3*k+1]-c[1])*n[1]+(g.p[3*k+2]-c[2])*n[2];
+      for(let rr=0;rr<=6;rr++){ let any=false; for(let y=Math.max(0,b-rr);y<=Math.min(ny-1,b+rr);y++) for(let x=Math.max(0,a-rr);x<=Math.min(nx-1,a+rr);x++){ if(Math.max(Math.abs(x-a),Math.abs(y-b))!==rr) continue;
+          for(let q=at[y*nx+x];q<at[y*nx+x+1];q++){ const h=HO[q]; if(!dead[h]&&Math.abs(HW[h]-w)<=step+(rr+1)*slope(h)){ any=true; if(!seen[h]){ seen[h]=1; took[HF[h]]++; stack.push(h); } } } }
+        if(any) break; } }
+    while(stack.length){ const h=stack.pop(), q=HC[h], a=q%nx, b=(q-a)/nx, w=HW[h], t=slope(h);
+      if(a>0) for(let k=at[q-1];k<at[q];k++) reach(HO[k],w,t); if(a<nx-1) for(let k=at[q+1];k<at[q+2];k++) reach(HO[k],w,t);
+      if(b>0) for(let k=at[q-nx];k<at[q-nx+1];k++) reach(HO[k],w,t); if(b<ny-1) for(let k=at[q+nx];k<at[q+nx+1];k++) reach(HO[k],w,t); }
+    // the faces of it: those the walk went over; one too small for the grid — by the place its middle is at; and the faces of the
+    // points themselves (a polygon smaller than the grid's first places, a point on a side)
+    const fa=new Int32Array(nf), ft=new Int32Array(nf), got=new Uint8Array(nf); for(let i=0;i<F.length;i++){ const j=ix[FACEOF[F[i]]]; fa[j]+=all[i]; ft[j]+=took[i]; }
+    for(let i=0;i<nf;i++) if(front(i)&&fa[i]&&2*ft[i]>=fa[i]) got[i]=1;
+    for(let i=0;i<F.length;i++){ const j=ix[FACEOF[F[i]]]; if(got[j]||fa[j]||!front(j)) continue; const a=Math.floor((cx[i]-lx)/s), b=Math.floor((cy[i]-ly)/s), sl=s*Math.sqrt(1-nd[j]*nd[j])/nd[j];
+      for(let y=Math.max(0,b-1);y<=Math.min(ny-1,b+1)&&!got[j];y++) for(let x=Math.max(0,a-1);x<=Math.min(nx-1,a+1)&&!got[j];x++)
+        for(let k=at[y*nx+x];k<at[y*nx+x+1];k++){ const h=HO[k]; if(seen[h]&&Math.abs(HW[h]-cw[i])<=3*touch+2*(sl+slope(h))){ got[j]=1; break; } } }
+    let any=false; for(const i of seeds) if(front(i)){ if(!fa[i]) got[i]=1; any=any||!!got[i]; } if(!any) for(const i of seeds) got[i]=1;
+    // and one the outline takes a tip of alone, smaller than the grid's place — with the face it shares a corner with
+    const vf=new Uint8Array(nv), of=i=>{ for(let j=0;j<3;j++) vf[vid[i*3+j]]=1; }; for(let i=0;i<nf;i++) if(front(i)&&got[i]) of(i);
+    const tips=[]; for(let i=0;i<nf;i++) if(front(i)&&!got[i]&&!fa[i]&&(vf[vid[i*3]]||vf[vid[i*3+1]]||vf[vid[i*3+2]])) tips.push(i); for(const i of tips){ got[i]=1; of(i); }
+    // the sides of joints and ledges between them: a piece of sides is of it when it touches it and is shallow, or a speck; of
+    // backs (an undercut) — a speck alone. The jambs of an opening, a floor — not
+    const par=new Int32Array(nf); for(let i=0;i<nf;i++) par[i]=i; const root=a=>{ while(par[a]!==a){ par[a]=par[par[a]]; a=par[a]; } return a; };
+    const vs=new Int32Array(nv).fill(-1), vb=new Int32Array(nv).fill(-1), back=i=>nd[i]<-AM_POLY_FRONT;
+    for(let i=0;i<nf;i++) for(let j=0;j<3;j++){ const q=vid[i*3+j]; if(front(i)) break; const va=back(i)?vb:vs; if(va[q]<0) va[q]=i; else par[root(i)]=root(va[q]); }
+    const sum=new Map(); for(let i=0;i<nf;i++){ if(front(i)) continue; const r=root(i); let q=sum.get(r); if(!q) sum.set(r,q={a:0,b:back(i),lo:Infinity,hi:-Infinity,t:false});
+      q.a+=ar[i]; q.lo=Math.min(q.lo,lo[i]); q.hi=Math.max(q.hi,hi[i]); for(let j=0;j<3&&!q.t;j++) if(vf[vid[i*3+j]]) q.t=true; }
+    const speck=AM_POLY_SPECK*Math.min(A,amSin(1,2)); for(let i=0;i<nf;i++) if(!front(i)&&!got[i]){ const q=sum.get(root(i)); if(q.t&&(q.a<=speck||(!q.b&&q.hi-q.lo<=step))) got[i]=1; }
+    const out={ins:[], edge:[]}; for(let i=0;i<F.length;i++) if(got[ix[FACEOF[F[i]]]]) (on[i]===1?out.ins:out.edge).push(F[i]);
+    return out; }
+  // the closed polygon `pts` marked on layer ti: one step -> how many acts it became (0: nothing was marked)
+  function amPolyMark(pts,ti){
+    const T=types[ti]; if(!T||pts.length<3) return 0;
+    const g=amPolyMarkOp(pts), R=amPolyRegion(g), M=T.manual, whole=f=>isType(ti,f)&&!(T.band&&T.band.has(f));
+    const E=R.edge.filter(f=>!whole(f));                                        // one that is marked whole already has nothing to add
+    if(!T.ops) T.ops=[]; if(!T.S) amSOf(T);
+    const put=f=>{ if(M[f]!==1){ recH(ti,f); M[f]=1; amSUpd(ti,f); recolorFace(f); } }, ops=[];
+    const at=[], add=f=>at.push(cen[f*3],cen[f*3+1],cen[f*3+2]);
+    beginH();
+    if(R.ins.length){ for(const f of R.ins) if(T.band&&T.band.has(f)) add(f);   // the old line inside goes
+      const fresh=R.ins.some(f=>!whole(f)); if(fresh){ ops.push({t:'faces', m:new Map(R.ins.map(f=>[f,1])), by:'h'}); for(const f of R.ins) put(f); } }
+    if(E.length){ ops.push(amMinusBox({t:'minus', at:null, add:1, by:'h', F:new Set(E), W:new Set(), k:{st:new Set(), ops:[g]}}));
+      for(const f of E){ add(f); if(ccOpField(g,cen[f*3],cen[f*3+1],cen[f*3+2])<=0) put(f); } }
+    for(const op of ops){ T.ops.push(op); curDiff.push(['OP',ti,op]); }
+    if(at.length) amMarkLocal(T,at,0,true);
+    // nothing came of it (the polygon lies inside one sub-face, or beside the marking that is already there): no step
+    if(ops.length&&!R.ins.length&&!E.some(f=>M[f]===1||T.band.has(f))){ T.ops.length-=ops.length; curDiff=null; curT=null; amMarkLocal(T,at,0,true); amMarkDraw(); return 0; }
+    colAttr.needsUpdate=true; flatAttr.needsUpdate=true; desAttr.needsUpdate=true; updateArea(); amMarkDraw(); commitH();
+    return ops.length; }
+  // the open polygon closed by a click on its first point or by Enter: a ring of its own, or a marking of the model
+  function amPolyClose(at){
+    const pts=curPoly.pts.slice(); curPoly=null; amPtRedo.length=0;
+    if(amPolyKind==='model'){ polyRebuild(); if(typeof updateHB==='function') updateHB();
+      // 555: while the whole line is cut (an opening, a threshold) it waits for it, as a stroke does
+      const run=()=>{ const ti=types.findIndex(T=>T.id===at); if(ti<0) return; if(!amPolyMark(pts,ti)&&typeof amHintSay==='function') amHintSay('הפוליגון לא הוסיף סימון: המשטח שבתוכו כבר מסומן, או שהוא קטן מדי'); };
+      if(typeof amCutWhenDone==='function') amCutWhenDone(run); else run(); return; }
+    const P={id:++pSeq,at:at,pts:pts,area:0};
+    polyRecompute(P); polys.push(P); polyRebuild(); markDirty();
+    if(typeof amHistHook==='function'&&amHistHook) amHistHook(['PA',{i:polys.length-1,ring:P}]);   // 812: the closed polygon — a step
+    if(typeof updateHB==='function') updateHB(); }
+  // the list under "פוליגון": which of the two the next one is. The tool is taken at the press; the list goes at a choice, at a press
+  // anywhere else, or at Esc
+  function amPolyPickKind(k){ amPolyKind=(k==='model')?'model':'plane'; amPolyMenu(false); amSetAreaTool(AM_POLY); }
+  function amPolyMenu(open){ const b=document.getElementById('aPoly'), w=document.getElementById('areaToolWrap'); let d=document.getElementById('aPolyMenu');
+    if(!open){ if(d) d.remove(); return; } if(!b||!w||d) return;
+    d=document.createElement('div'); d.id='aPolyMenu'; d.setAttribute('role','menu'); w.appendChild(d);
+    for(const [k,t,h] of [['plane','מישור','שטח המצולע עצמו, במישור של הנקודות'],['model','צמוד מודל','הפוליגון מוטל על המודל ומסמן את פני השטח שבתוכו, כמו מברשת']]){
+      const o=document.createElement('button'); o.type='button'; o.textContent=t; o.title=h; o.dataset.kind=k; o.setAttribute('role','menuitemradio'); o.setAttribute('aria-checked',String(k===amPolyKind));
+      if(k===amPolyKind) o.className='on'; o.onclick=e=>{ e.stopPropagation(); amPolyPickKind(k); }; d.appendChild(o); }
+    const off=e=>{ if(d.isConnected&&(e.type==='keydown'?(e.key||'')!=='Escape':(d.contains(e.target)||b.contains(e.target)))) return; amPolyMenu(false); removeEventListener('pointerdown',off,true); removeEventListener('keydown',off,true); };
+    addEventListener('pointerdown',off,true); addEventListener('keydown',off,true); }
   function polyCancel(){ amPtRedo.length=0; if(curPoly){ curPoly=null; polyRebuild(); if(typeof updateHB==='function') updateHB(); } }
   /* 726 (Eli, 18/11): Ctrl+Z, and what a HELD Ctrl+Z does. A press takes back the last point of an open shape (256), or,
      with none open, a step of the history. The keyboard's repeats go on undoing — but a hold that BEGAN inside an open
@@ -8220,6 +8408,7 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
              ...(H.xp?{_xp:H.xp}:{})};   // 1069 (7א): the export point an iPad's sheet came from — the computer compares against it
     // 721: a stroke cut by a display crop (op.k) needs reader 14 — an older one would give it back what was cut
     if(types.some(T=>(T.ops||[]).some(q=>q.t==='balls'&&q.k))) o.minReader=Math.max(o.minReader,14);
+    if(types.some(T=>amAddIn(T.ops))) o.minReader=Math.max(o.minReader,15);   // 1312: a polygon laid on the model
     if(withDerived){
       // 324: every layer with the parts of the sub-faces on its line — the report counts them
       // as the screen does, and draws them as the screen does
@@ -8306,7 +8495,7 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
     applyBrush(); invalidate();
   }
   $('aBrush').onclick=()=>amSetAreaTool(AM_BRUSH);
-  $('aPoly').onclick=()=>amSetAreaTool(AM_POLY);
+  $('aPoly').onclick=()=>{ amSetAreaTool(AM_POLY); amPolyMenu(!$('aPolyMenu')); };   // 1312
   // The keys stay — a keyboard may be attached, and the same page opens on a computer —
   // but the NOTE about them is gone (user decision 13/08): an iPad normally has no
   // keyboard, so a strip telling the user about Ctrl+Z described something that is not
@@ -8338,8 +8527,8 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
   $('auto').onclick=autoComplete;
   /* WHAT THE SLIDER MEANS NOW, in words (301). It has changed meaning with the layer
      since 256 and never said which. */
-  const AM_BRUSH_WHAT={area:'רדיוס המברשת', len:'רוחב הקו', cnt:'קוטר הסמן',
-                       rul:'רוחב הקו', vol:'רדיוס המברשת'};
+  const AM_BRUSH_WHAT={area:'קוטר המברשת', len:'רוחב הקו', cnt:'קוטר הסמן',
+                       rul:'רוחב הקו', vol:'קוטר המברשת'};
   const AM_TOOL_NAME={area:'סימון שטח', len:'סרט מדידה', cnt:'מונה', rul:'סרגל', vol:'נפח אזור', tag:'תגית'};
   // The tolerance belongs to growing alone (Eli, 24/09) — hidden, not dimmed, in every
   // other mode; while growing the side bar's title says so.
@@ -8349,9 +8538,9 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
     const walling=(sm==='wallshape'&&!!wallEdit);
     const poly=(activeKind==='area'&&areaTool===AM_POLY&&!growing&&!walling);
     const smooth=(activeKind==='area'&&areaTool===AM_BRUSH&&!growing&&!walling);   // 329 · 433: the brush carries the level wheel
-    const w=document.getElementById('brushWhat'); if(w) w.textContent=AM_BRUSH_WHAT[activeKind]||'גודל המברשת';
+    const w=document.getElementById('brushWhat'); if(w) w.textContent=AM_BRUSH_WHAT[activeKind]||'קוטר המברשת';
     const t=document.getElementById('sideTool');
-    if(t) t.textContent=activeKind==='none'?'אין שכבה פתוחה':walling?'עיצוב הקיר':growing?'נביטה':poly?'שטח פוליגון':(AM_TOOL_NAME[activeKind]||'סימון');
+    if(t) t.textContent=activeKind==='none'?'אין שכבה פתוחה':walling?'עיצוב הקיר':growing?'נביטה':poly?((typeof amPolyKind!=='undefined'&&amPolyKind==='model')?'פוליגון צמוד מודל':'שטח פוליגון'):(AM_TOOL_NAME[activeKind]||'סימון');
     const smw=document.getElementById('smWrap'); if(smw) smw.style.display=(smooth||(activeKind==='vol'&&!walling))?'':'none';   // 430
     const ws=document.getElementById('wallSide'); if(ws) ws.style.display=walling?'':'none';
     // 421: under navigation the wall's shaping is taken up again by "סימון"
@@ -8368,8 +8557,21 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
     if(ab) ab.classList.toggle('on',areaTool===AM_BRUSH); if(apl) apl.classList.toggle('on',areaTool===AM_POLY);
     if(asm) asm.classList.toggle('on',areaTool===AM_SMOOTH);
   }
+  // 1311 (Eli, 29/12: "שתהיה הקוטר ולא הרדיוס, זה יותר אינטואיטיבי למשתמש כי זה מה שהוא רואה … מה שהי עד רדיוס 100 שיהיה עד
+  // קוטר 200"): the area and volume brush's slider is its DIAMETER, 1–200 cm; the counter's and the ruler's stay as they were. A
+  // tape's width has no steps, so an arrow's exact width is held. Set before the slider's value — a value over the max is cut
+  function amBrushRange(){ const br=document.getElementById('brush'); if(!br) return;
+    br.max=(activeKind==='len'||activeKind==='cnt'||activeKind==='rul')?'100':'200'; br.step=(activeKind==='len')?'any':'1'; }
+  // 1311 ("כל קצה של הסקלה יהיה כפתור בצורת חץ שמוריד או מעלה בס"מ לכל לחיצה"): one press — one unit of what the slider says:
+  // a centimetre of a diameter, a pixel of a ruler, a centimetre of a tape (a millimetre under 1 cm)
+  function amBrushStep(d){ const br=document.getElementById('brush'); if(!br) return; amBrushRange(); const mn=+br.min, mx=+br.max;
+    if(activeKind==='len'){ let w=amS(lineW); const s=(w<0.01-1e-6||(d<0&&w<0.01+1e-6))?0.001:0.01;
+      w=Math.max(0.002,Math.min(0.5,(Math.round(w/s)+d)*s)); br.value=String(mn+Math.log(w/0.002)/Math.log(250)*(mx-mn)); }
+    else if(activeKind==='rul'){ const T=rulTypes[activeR]; if(!T) return; br.value=amRulWToSlider(Math.max(1,Math.min(AM_RUL_WMAX,amRulWOf(T)+d)),mn,mx); }
+    else br.value=String(Math.round(+br.value)+d);
+    applyBrush(); }
   function applyBrush(){const v=+document.getElementById('brush').value;
-    // 432 (Eli, 02/10): the slider runs 1–100 cm for every brush; a tape's width keeps its own
+    // 432 (Eli, 02/10), 1311: the slider runs over 1–200 cm of diameter for every brush; a tape's width keeps its own
     // 2–30 mm, read off the slider's ends (as the way back below has always done)
     // 522 (Eli, 13/10: "סרט המדידה צר מאוד (על המודל הזה שהוא גדול מאוד)"): 2 mm to 50 cm, on a logarithmic slider —
     // as fine at the narrow end as it was, wide enough at the far end for a facade; the tape's own width on the model
@@ -8389,8 +8591,9 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
       const w=amRulWFromSlider(v,+br.min,+br.max);
       document.getElementById('brushV').textContent=w+(w===1?' פיקסל':' פיקסלים');
       if(T&&amRulWOf(T)!==w){T.w=w;rulRebuild();markUnexported(true);}}
-    else {brushR=amSin(v/100);document.getElementById('brushV').textContent=v.toFixed(0)+' ס"מ';}}   // 746 (2): the radius set — true; the model's ÷s
+    else {brushR=amSin(v/200);document.getElementById('brushV').textContent=v.toFixed(0)+' ס"מ';}}   // 746 (2): the diameter set — true; the model's ÷s; 1311: half of it is the radius
   $('brush').oninput=applyBrush;
+  $('brushDn').onclick=()=>amBrushStep(-1); $('brushUp').onclick=()=>amBrushStep(1);   // 1311
   $('grtol').oninput=e=>{growTol=+e.target.value;$('grtolV').textContent=e.target.value;};
   $('thr').oninput=e=>{const v=e.target.value/1000;$('thrV').textContent=v.toFixed(3);
     types[activeT].thr=v;recolorAll();};
@@ -8508,12 +8711,13 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
     // diameter are the layer's; the area and volume brush's radius and the tape's width are
     // the hand's. Without this the slider kept the last kind's position, and the next kind
     // read it as its own — a ruler at 10 pixels came back to the area brush as 60 cm.
-    {const br=document.getElementById('brush');
-     if(activeKind==='area'||activeKind==='vol') br.value=Math.round(amS(brushR)*100);   // 746: the slider is true
-     else if(activeKind==='len') br.value=Math.round(+br.min+Math.log(Math.max(0.002,Math.min(0.5,amS(lineW)))/0.002)/Math.log(250)*(+br.max-(+br.min)));}   // 522
+    {const br=document.getElementById('brush'); amBrushRange();
+     if(activeKind==='len') br.value=+br.min+Math.log(Math.max(0.002,Math.min(0.5,amS(lineW)))/0.002)/Math.log(250)*(+br.max-(+br.min));   // 522
+     else if(activeKind!=='cnt'&&activeKind!=='rul') br.value=Math.round(amS(brushR)*200);}   // 746: the slider is true; 1311: the diameter
     applyBrush();}
   function activateC(i){activeKind='cnt';activeC=i;
     const T=cntTypes[i];
+    amBrushRange();
     if(T)document.getElementById('brush').value=Math.round(amS(T.size||cntDefSize())*100);   // 746: the slider is true cm
     syncKindUI();buildChips();
     if(mode!=='add'&&mode!=='rem')setMode('add');}
@@ -8523,6 +8727,7 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
     syncKindUI();buildChips();}
   function activateR(i){activeKind='rul';activeR=i;rulEnd();
     const T=rulTypes[i];                                    // 25/09: the layer's width
+    amBrushRange();
     if(T){const br=document.getElementById('brush'); br.value=amRulWToSlider(amRulWOf(T),+br.min,+br.max);}
     syncKindUI();buildChips();
     if(mode!=='add'&&mode!=='rem')setMode('add');}
@@ -9152,7 +9357,7 @@ const amPal=(function(){
   // Same translator as the editor, in the same words: a flat sub-face index means something
   // only together with the counts it was written against, and the sheet carries those
   // counts. The file alone decides — no history, no server, no memory of another device.
-  const AM_SHEET_READER = 14;  // 721: a stroke cut by a display crop (op.k) · 640: a tag names several photos (imgs) · 651ב: a minus among a layer's acts · 677: a learned layer's probabilities a sub-face (probS) ·  // 644: the volume marking, carried (volMark) · 433: one brush, a level per layer · 571: Ada's acts and their records   // 1 = marks only; 2 = membranes; 3 = the ruler (251); 5 = tags (332); 6 = the smooth line (335); 7 = levels 11-20 (382)
+  const AM_SHEET_READER = 15;  // 1312: a polygon laid on the model — a minus that adds (op.add) · 721: a stroke cut by a display crop (op.k) · 640: a tag names several photos (imgs) · 651ב: a minus among a layer's acts · 677: a learned layer's probabilities a sub-face (probS) ·  // 644: the volume marking, carried (volMark) · 433: one brush, a level per layer · 571: Ada's acts and their records   // 1 = marks only; 2 = membranes; 3 = the ruler (251); 5 = tags (332); 6 = the smooth line (335); 7 = levels 11-20 (382)
   amSSet(am.s||1);   // 746: the work's s rides in the package (none: 1) — set as it opens, before a number is drawn
   amAccShow(am.acc);   // 885: the accuracy line of the applied control-point fit (none: no line — a work opened after one clears it)
   const AM_SUB_SCHEME = (am.subScheme===2)?2:1;   // 539: 1 — one k; 2 — a target size, k_f = sqrt(cnt) (the work says which)
