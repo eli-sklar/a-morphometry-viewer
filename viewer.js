@@ -561,7 +561,7 @@ function amAboutMount(btn,ver){
 }
 // 536 (14/10): viewer.js carries its own version — the page's number (#ver) is index.html's, and the two could part in a
 // cache; the About line shows both ("גרסה 47 · קוד 47"), so a gap shows at once
-const VIEWER_JS_VER=90;
+const VIEWER_JS_VER=91;
 amAboutMount($('logoBtn'),{what:'צפיין האייפד',version:((($('ver')||{}).textContent||'').replace(/[^0-9.]+/g,'')||'?')+' · קוד '+VIEWER_JS_VER});
 /* 520 (Eli, 13/10: "המקלדת חזרה להיות הקטנה (ומעצבנת)" — the notes app's is the large one, a reverse pinch does not help, no
    keyboard is paired, a fresh start keeps it small): a TEMPORARY keyboard check, opened from the About box only (453's
@@ -7925,11 +7925,74 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
     }
     return out;
   }
+  // A tape drawn over a corner whose other side the eye did not see: two samples, one on each side, and the straight line between them
+  // is in the air (or in the wall). That stretch goes along the wall: the wall's cut by a plane through both ends (the planes of the two
+  // sides' directions and of the hand's own, the shortest wins). A way longer than twice the straight line is no corner but an opening
+  // or a niche the hand passed over — the tape stays straight there, as a hole is bridged
+  function amAround(raw, lift){
+    const R0=0.012, STEP=0.02, MAXR=2, out=[raw[0]], V=()=>new THREE.Vector3(), tgt={point:V(),distance:0,faceIndex:0}, q=V();
+    const ball=new THREE.Sphere(), tn=V();
+    // the wall's side at a point of it: the triangles that touch the point, summed
+    const nrm=p=>{ const s=V(); ball.center.copy(p); ball.radius=0.002; amBVH.shapecast({intersectsBounds:b=>b.intersectsSphere(ball), intersectsTriangle:t=>{ if(t.intersectsSphere(ball)){ t.getNormal(tn); s.add(tn); } return false; }}); return s.lengthSq()>1e-9?s.normalize():s; };
+    const on=p=>{ amBVH.closestPointToPoint(p,tgt); const c=tgt.point.clone(); return {p:c, n:nrm(c)}; };
+    for(let k=0;k+1<raw.length;k++){ const a=raw[k], b=raw[k+1], d=a.distanceTo(b); let way=null, far=0;
+      if(d>0.03){ const n=Math.ceil(d/STEP); for(let i=1;i<n;i++){ q.lerpVectors(a,b,i/n); amBVH.closestPointToPoint(q,tgt); far=Math.max(far,tgt.distance); }
+        if(far>lift+R0){ way=route(k,a,b); if(way) for(const p of way.pts) out.push(p); } }
+      out.push(b); }
+    return out;
+    function route(k,a,b){
+      const A=on(a), B=on(b), ab=V().subVectors(B.p,A.p), L=ab.length(); if(L<1e-3) return null; ab.divideScalar(L);
+      const back=(i,s)=>{ let j=i; while(raw[j+s]&&raw[i].distanceTo(raw[j])<0.05) j+=s; return V().subVectors(raw[i],raw[j]).multiplyScalar(-s); };
+      const us=[V().addVectors(A.n,B.n), A.n, B.n, back(k,-1), back(k+1,1)]; let best=null;
+      const mid=V().addVectors(A.p,B.p).multiplyScalar(0.5), RR=MAXR*L/2+0.02;
+      for(const u of us){ if(u.lengthSq()<1e-8) continue; u.normalize(); const N=V().crossVectors(ab,u); if(N.length()<0.25) continue; N.normalize();
+        const w=cut(A,B,N,mid,RR); if(w&&w.len<=MAXR*L+0.02&&(!best||w.len<best.len)) best=w; }
+      return best; }
+    function cut(A,B,N,mid,RR){
+      const D=-N.dot(A.p), nodes=[], adj=[], at=new Map(), W=0.004, cell=new Map(), sph=new THREE.Sphere(mid,RR), nn=V();
+      const node=p=>{ const key=Math.round(p.x*1e5)+','+Math.round(p.y*1e5)+','+Math.round(p.z*1e5); let i=at.get(key); if(i!==undefined) return i;
+        i=nodes.length; nodes.push(p.clone()); adj.push([]); at.set(key,i);
+        const x=Math.floor(p.x/W), y=Math.floor(p.y/W), z=Math.floor(p.z/W);
+        for(let l=-1;l<=1;l++) for(let m=-1;m<=1;m++) for(let o=-1;o<=1;o++){ const c=cell.get((x+l)+','+(y+m)+','+(z+o)); if(c) for(const j of c){ const e=nodes[j].distanceTo(p); if(e<W) link(i,j,e,null); } }
+        const ck=x+','+y+','+z; let c=cell.get(ck); if(!c) cell.set(ck,c=[]); c.push(i); return i; };
+      const link=(i,j,e,n)=>{ adj[i].push([j,e,n]); adj[j].push([i,e,n]); };
+      const dot=(p)=>N.x*p.x+N.y*p.y+N.z*p.z+D, x1=V(), x2=V();
+      amBVH.shapecast({
+        intersectsBounds:bx=>{ if(!bx.intersectsSphere(sph)) return false; const cx=(bx.min.x+bx.max.x)/2, cy=(bx.min.y+bx.max.y)/2, cz=(bx.min.z+bx.max.z)/2;
+          const e=Math.abs(N.x)*(bx.max.x-bx.min.x)/2+Math.abs(N.y)*(bx.max.y-bx.min.y)/2+Math.abs(N.z)*(bx.max.z-bx.min.z)/2; return Math.abs(N.x*cx+N.y*cy+N.z*cz+D)<=e+1e-9; },
+        intersectsTriangle:t=>{ const s=[dot(t.a),dot(t.b),dot(t.c)], p=[t.a,t.b,t.c], h=[];
+          for(let i=0;i<3;i++){ const j=(i+1)%3; if((s[i]>=0)!==(s[j]>=0)) h.push(V().lerpVectors(p[i],p[j],s[i]/(s[i]-s[j]))); }
+          if(h.length===2){ t.getNormal(nn); link(node(h[0]),node(h[1]),h[0].distanceTo(h[1]),nn.clone()); } return false; } });
+      const near=Q=>{ let bi=-1, bd=0.03; for(let i=0;i<nodes.length;i++) for(const [j,e,n] of adj[i]) if(n&&i<j){ const s=V().subVectors(nodes[j],nodes[i]), t=Math.min(Math.max(V().subVectors(Q.p,nodes[i]).dot(s)/Math.max(s.lengthSq(),1e-12),0),1), p=nodes[i].clone().addScaledVector(s,t), z=p.distanceTo(Q.p);
+          if(z<bd){ bd=z; bi=[i,j,p,n]; } } return bi; };
+      if(!nodes.length) return null; const sa=near(A), sb=near(B); if(sa===-1||sb===-1)return null;
+      const S=nodes.length, T=S+1; nodes.push(sa[2],sb[2]); adj.push([],[]);
+      for(const [i,h] of [[S,sa],[T,sb]]) for(const j of [h[0],h[1]]) link(i,j,nodes[i].distanceTo(nodes[j]),h[3]);
+      if(sa[0]===sb[0]&&sa[1]===sb[1]) return null;
+      const NN=nodes.length; let dist,from,via;
+      const push=(H,e)=>{ H.push(e); let i=H.length-1; while(i>0){ const p=(i-1)>>1; if(H[p][0]<=H[i][0]) break; [H[p],H[i]]=[H[i],H[p]]; i=p; } };
+      const pop=H=>{ const r=H[0], l=H.pop(); if(H.length){ H[0]=l; let i=0; for(;;){ let c=2*i+1; if(c>=H.length) break; if(c+1<H.length&&H[c+1][0]<H[c][0]) c++; if(H[i][0]<=H[c][0]) break; [H[c],H[i]]=[H[i],H[c]]; i=c; } } return r; };
+      const walk=()=>{ dist=new Float64Array(NN).fill(Infinity); from=new Int32Array(NN).fill(-1); via=new Array(NN); const done=new Uint8Array(NN), H=[[0,S]]; dist[S]=0;
+        while(H.length){ const [z,i]=pop(H); if(done[i]) continue; done[i]=1; if(i===T) break; for(const [j,e,n] of adj[i]) if(z+e<dist[j]){ dist[j]=z+e; from[j]=i; via[j]=n; push(H,[z+e,j]); } }
+        return isFinite(dist[T]); };
+      // the wall itself is torn there (a scan sees less of a hidden side): over the tear only, from one torn end to another — a step over
+      // it costs three of its length, so the wall is followed as far as it is
+      if(!walk()){ const up=Array.from({length:S},(_,i)=>i), top=i=>{ while(up[i]!==i) i=up[i]=up[up[i]]; return i; }, legs=new Map(), loose=[];
+        for(let i=0;i<S;i++) for(const [j,e] of adj[i]) if(j<S&&e<W) up[top(i)]=top(j);   // ends closer than the weld are one place
+        for(let i=0;i<S;i++){ const c=top(i); if(!legs.has(c)) legs.set(c,0); for(const [j] of adj[i]) if(j<S&&top(j)!==c) legs.set(c,legs.get(c)+1); }
+        for(const [c,n] of legs) if(n===1) loose.push(c);
+        for(let x=0;x<loose.length;x++) for(let y=x+1;y<loose.length;y++) link(loose[x],loose[y],3*nodes[loose[x]].distanceTo(nodes[loose[y]]),null);
+        if(!walk()) return null; }
+      const ids=[]; for(let i=T;i>=0;i=from[i]) ids.push(i); ids.reverse(); let len=0; for(let m=1;m<ids.length;m++) len+=nodes[ids[m]].distanceTo(nodes[ids[m-1]]);
+      const pts=[]; for(let m=1;m+1<ids.length;m++){ const n=V(); for(const v of [via[ids[m]],via[ids[m+1]]]) if(v) n.add(v); if(n.lengthSq()<1e-9) continue; pts.push(nodes[ids[m]].clone().addScaledVector(n.normalize(),lift)); }
+      return {len:len, pts:pts}; }
+  }
   function amMeasureStroke(flat, w){
     if(!amBVH&&typeof amTreeNow==='function') amTreeNow();   // the tree still on its way from its helper: made here, this moment
     if(!amBVH) return null;              // library missing or not ready: stay raw, honestly
-    const raw=[]; for(let i=0;i+2<flat.length;i+=3) raw.push(new THREE.Vector3(flat[i],flat[i+1],flat[i+2]));
+    let raw=[]; for(let i=0;i+2<flat.length;i+=3) raw.push(new THREE.Vector3(flat[i],flat[i+1],flat[i+2]));
     if(raw.length<3) return null;
+    raw=amAround(raw, Math.min(0.024,Math.max(0.004,(w||0.008)*0.8)));   // the lift of a hand's point off the wall (lineAt)
     const D=AM_FIT.tol;
     let S=amResample(raw, AM_FIT.station);
     // corridor clamped to the raw POLYLINE (segments, not vertices): measuring against
@@ -7944,9 +8007,29 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
       }
     }
     const _ab=new THREE.Vector3(), _pr=new THREE.Vector3(), _bp=new THREE.Vector3();
+    // the raw line's segments by cells of 5 cm (a long segment in every cell it passes): a station asks the cells around it, ring by ring,
+    // until no farther cell can hold a nearer segment — the same segment, the lowest number at a tie, as walking them all
+    const CG=0.05, segs=new Map(), ckk=(x,y,z)=>x+','+y+','+z;
+    for(let k=0;k+1<raw.length;k++){ const a=raw[k], b=raw[k+1], n=Math.max(1,Math.ceil(a.distanceTo(b)/(CG/2))); let was='';
+      for(let i=0;i<=n;i++){ const t=i/n, key=ckk(Math.floor((a.x+(b.x-a.x)*t)/CG),Math.floor((a.y+(b.y-a.y)*t)/CG),Math.floor((a.z+(b.z-a.z)*t)/CG));
+        if(key===was) continue; was=key; let c=segs.get(key); if(!c) segs.set(key,c=[]); if(c[c.length-1]!==k) c.push(k); } }
+    // a point of a segment is within CG/4 of a sampled one, so a segment missing from the rings up to m is farther than (m-0.25)*CG
+    function amNearSegs(q){
+      const x=Math.floor(q.x/CG), y=Math.floor(q.y/CG), z=Math.floor(q.z/CG), S=new Set(); let bd=1e9;
+      for(let m=0;m<=6;m++){
+        for(let i=-m;i<=m;i++) for(let j=-m;j<=m;j++) for(let l=-m;l<=m;l++){ if(Math.max(Math.abs(i),Math.abs(j),Math.abs(l))!==m) continue;
+          const c=segs.get(ckk(x+i,y+j,z+l)); if(c) for(const k of c) if(!S.has(k)){ S.add(k);
+            _ab.subVectors(raw[k+1],raw[k]); const L2=Math.max(_ab.lengthSq(),1e-12);
+            const tt=Math.min(Math.max(((q.x-raw[k].x)*_ab.x+(q.y-raw[k].y)*_ab.y+(q.z-raw[k].z)*_ab.z)/L2,0),1);
+            bd=Math.min(bd,q.distanceTo(_pr.copy(raw[k]).addScaledVector(_ab,tt))); } }
+        if(bd<(m-0.25)*CG) return [...S].sort((a,b)=>a-b); }
+      return null; }   // nothing within the rings: every segment is asked
+    const cors=new Map(); for(const c of corners){ const key=ckk(Math.floor(c.x/CG),Math.floor(c.y/CG),Math.floor(c.z/CG)); let l=cors.get(key); if(!l) cors.set(key,l=[]); l.push(c); }
+    const nearCorner=q=>{ const x=Math.floor(q.x/CG), y=Math.floor(q.y/CG), z=Math.floor(q.z/CG);   // within 4 cm: the cell and those beside it
+      for(let i=-1;i<=1;i++) for(let j=-1;j<=1;j++) for(let l=-1;l<=1;l++){ const L=cors.get(ckk(x+i,y+j,z+l)); if(L) for(const c of L) if(q.distanceTo(c)<0.04) return true; } return false; };
     function amClampToRaw(q, lim){
-      let bd=1e9;
-      for(let k=0;k+1<raw.length;k++){
+      let bd=1e9; const near=amNearSegs(q), nk=near?near.length:raw.length-1;
+      for(let w=0;w<nk;w++){ const k=near?near[w]:w;
         _ab.subVectors(raw[k+1],raw[k]);
         const L2=Math.max(_ab.lengthSq(),1e-12);
         let tt=(q.x-raw[k].x)*_ab.x+(q.y-raw[k].y)*_ab.y+(q.z-raw[k].z)*_ab.z;
@@ -7963,7 +8046,7 @@ function amNavArm(e){ amNavDown={clientX:e.clientX,clientY:e.clientY}; amPivot=u
       }
       for(let i=1;i<S.length-1;i++){
         let lim=D;
-        for(const c of corners){ if(S[i].distanceTo(c)<0.04){lim=D*0.4;break;} }
+        if(nearCorner(S[i])) lim=D*0.4;
         amClampToRaw(S[i],lim);
       }
     }
